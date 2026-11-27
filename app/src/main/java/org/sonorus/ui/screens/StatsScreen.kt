@@ -49,7 +49,7 @@ import org.sonorus.ui.LoadBox
 import org.sonorus.ui.Periods
 import org.sonorus.ui.Range
 import org.sonorus.ui.components.Chip
-import org.sonorus.ui.components.Cover
+import org.sonorus.ui.components.CoverMosaic
 import org.sonorus.ui.components.RackLabelText
 import org.sonorus.ui.rememberLoad
 import org.sonorus.ui.theme.SonorusTheme
@@ -493,8 +493,8 @@ private fun TopList(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("${i + 1}", style = num(12.sp), color = colors.textFaint, modifier = Modifier.width(20.dp))
-                Cover(
-                    vm.coverUrl(entry.cover),
+                CoverMosaic(
+                    entry.covers.mapNotNull { vm.coverUrl(it) }.ifEmpty { listOfNotNull(vm.coverUrl(entry.cover)) },
                     Modifier.size(38.dp),
                     if (round) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(6.dp),
                     entry.title,

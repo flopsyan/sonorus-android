@@ -153,6 +153,8 @@ data class TopEntry(
     val artistId: Int? = null,
     val albumId: Int? = null,
     val cover: String? = null,
+    /** Only on the artist list, and only for "Various": the same mosaic as the artist page. */
+    val covers: List<String> = emptyList(),
     val plays: Int = 0,
     val seconds: Double = 0.0,
     /** Only on the artist list: how many distinct tracks were played. */
