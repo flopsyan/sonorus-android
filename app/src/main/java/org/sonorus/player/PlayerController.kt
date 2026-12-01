@@ -517,11 +517,10 @@ class PlayerController(
      * the second call on. Offline the songs come out of the download snapshot,
      * which is exactly the case the queue is worth keeping for.
      *
-     * The stored `order` is a list of positions into the *old* queue, so a
-     * single song that has disappeared from the library since shifts every
-     * position behind it onto a different one. It is therefore only usable when
-     * every id came back - otherwise the queue is rebuilt in plain order, which
-     * loses the shuffle but never plays the wrong song. Same rule as the web.
+     * The stored `order` is a list of positions into the *old* queue. Songs
+     * that did not come back - gone from the library, or not downloaded when
+     * the app starts offline - are dropped from it and the rest keeps its
+     * place; see [orderFor]. Same rule as the web.
      */
     suspend fun restoreQueue() {
         if (persisting) return
@@ -533,12 +532,8 @@ class PlayerController(
             val tracks = runCatching { library.tracksByIds(stored.ids).tracks }.getOrNull().orEmpty()
             if (tracks.isEmpty()) return
 
-            val complete = tracks.size == stored.ids.size
-            val order = stored.order.takeIf {
-                complete && it.size == tracks.size &&
-                    it.all { i -> i in tracks.indices } && it.distinct().size == it.size
-            } ?: tracks.indices.toList()
-            val pos = stored.pos.coerceIn(0, order.size - 1)
+            val (order, pos, resumes) = stored.orderFor(tracks, _state.value.shuffle)
+            val positionMs = if (resumes) stored.positionMs else 0
 
             _state.value = _state.value.copy(
                 queue = tracks,
@@ -546,12 +541,12 @@ class PlayerController(
                 pos = pos,
                 source = stored.source,
                 sourceKey = stored.sourceKey,
-                positionMs = stored.positionMs,
+                positionMs = positionMs,
             )
-            savedPositionMs = stored.positionMs
+            savedPositionMs = positionMs
             // Deliberately no `playWhenReady`: this cues the song up, it does
             // not start it.
-            pushPlaylist(order.map { tracks[it] }, pos, stored.positionMs)
+            pushPlaylist(order.map { tracks[it] }, pos, positionMs)
         } finally {
             // Even a restore that found nothing has had its turn, or nothing
             // played afterwards would ever be written down either.
@@ -1283,7 +1278,7 @@ class PlayerController(
  * string in [Settings.playerQueue].
  */
 @Serializable
-private data class SavedQueue(
+internal data class SavedQueue(
     val ids: List<Int> = emptyList(),
     val order: List<Int> = emptyList(),
     val pos: Int = -1,
@@ -1291,6 +1286,34 @@ private data class SavedQueue(
     val sourceKey: String = "",
     val positionMs: Long = 0,
 )
+
+/** [resumes] is false when the song that was playing did not come back, so its playhead means nothing. */
+internal data class RestoredOrder(val order: List<Int>, val pos: Int, val resumes: Boolean)
+
+/**
+ * The stored order laid onto the [tracks] that came back: what is gone drops out, the rest keeps
+ * its place. Falling back to the list's own order played a shuffled star list newest rating first.
+ */
+internal fun SavedQueue.orderFor(tracks: List<Track>, shuffle: Boolean): RestoredOrder {
+    // The server and the downloads both answer in the order asked and only leave
+    // songs out, so one walk tells where each old queue position landed.
+    val moved = IntArray(ids.size) { -1 }
+    var next = 0
+    for (i in ids.indices) if (next < tracks.size && tracks[next].id == ids[i]) moved[i] = next++
+
+    val fits = next == tracks.size &&
+        order.all { it in ids.indices } && order.distinct().size == order.size
+    val kept = if (fits) order.filter { moved[it] >= 0 } else emptyList()
+    if (kept.isEmpty()) {
+        val all = tracks.indices.toList()
+        val dealt = if (shuffle) Shuffle.spread(all) { Shuffle.artistOf(tracks[it]) } else all
+        return RestoredOrder(dealt, 0, false)
+    }
+    // Survivors before the old position: its song's new place, or the next one's if it is gone.
+    val at = order.take(pos.coerceIn(0, order.size)).count { moved[it] >= 0 }
+    val resumes = order.getOrNull(pos)?.let { moved[it] >= 0 } ?: false
+    return RestoredOrder(kept.map { moved[it] }, at.coerceAtMost(kept.size - 1), resumes)
+}
 
 /**
  * What has to change before the queue is worth writing down again. The playhead
