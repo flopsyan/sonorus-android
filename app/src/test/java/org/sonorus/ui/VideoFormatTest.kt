@@ -26,6 +26,13 @@ class VideoFormatTest {
     }
 
     @Test
+    fun `a share reads with a comma and one decimal`() {
+        assertEquals("18,9 %", Fmt.percent(1993.0 / 10570))
+        assertEquals("0,0 %", Fmt.percent(0.0))
+        assertEquals("100,0 %", Fmt.percent(1.0))
+    }
+
+    @Test
     fun `a downloaded collection is named the way its page is`() {
         assertEquals("Album „Low“", holderLabel(OfflineCollection(kind = "album", id = 1, name = "Low")))
         assertEquals("Playlist „Abends“", holderLabel(OfflineCollection(kind = "playlist", id = 2, name = "Abends")))

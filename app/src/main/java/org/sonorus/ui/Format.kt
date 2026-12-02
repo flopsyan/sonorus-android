@@ -97,6 +97,9 @@ object Fmt {
 
     fun number(value: Number): String = numbers.format(value)
 
+    /** A share from 0 to 1 as "18,9 %". */
+    fun percent(share: Double): String = "%.1f %%".format(german, share * 100)
+
     fun bytes(value: Long): String {
         if (value < 1024) return "$value B"
         val units = listOf("KB", "MB", "GB", "TB")

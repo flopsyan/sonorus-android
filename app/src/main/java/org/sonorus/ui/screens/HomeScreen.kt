@@ -397,7 +397,7 @@ private fun RatingPanel(counts: Map<String, Int>, onGo: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${Math.round(rated * 100.0 / total)} %", style = num(18.sp), color = colors.accent)
+                Text(Fmt.percent(rated.toDouble() / total), style = num(18.sp), color = colors.accent)
                 Text(
                     "${Fmt.number(rated)} von ${Fmt.plural(total, "Song", "Songs")}",
                     style = MaterialTheme.typography.bodyMedium,
