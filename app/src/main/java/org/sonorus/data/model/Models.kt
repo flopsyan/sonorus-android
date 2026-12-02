@@ -426,6 +426,8 @@ data class HomeResponse(
     val favorites: HomeFavorites = HomeFavorites(),
     /** Rating -> count, with 0 meaning "Nicht bewertet" - the shape of [Bootstrap.stars]. */
     val stars: Map<String, Int> = emptyMap(),
+    /** Null offline and from a server older than the lyrics block. */
+    val lyrics: LyricsCounts? = null,
     /**
      * The shelves of the old home page. A server from 0.30.0 on sends none of them but
      * [recentlyPlayed], which Android Auto's "Zuletzt gehört" reads; the downloads fill the
@@ -435,6 +437,10 @@ data class HomeResponse(
     val recentlyAdded: List<Track> = emptyList(),
     val recentlyPlayed: List<Track> = emptyList(),
 )
+
+/** Every present song in one part: lyrics from its own tags, from a .lrc next to it, or none. */
+@Serializable
+data class LyricsCounts(val file: Int = 0, val lrc: Int = 0, val none: Int = 0)
 
 /** "Heute aufgelegt": one well rated, long unheard song, the same all day on every device. */
 @Serializable

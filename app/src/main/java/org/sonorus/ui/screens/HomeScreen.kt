@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import org.sonorus.data.model.DailyTrack
 import org.sonorus.data.model.HomeFavorites
+import org.sonorus.data.model.LyricsCounts
 import org.sonorus.data.model.ResumeTile
 import org.sonorus.data.model.Track
 import org.sonorus.ui.AppPhase
@@ -66,8 +67,8 @@ import org.sonorus.ui.starLabel
 import org.sonorus.ui.theme.SonorusTheme
 import org.sonorus.ui.theme.num
 
-// The same four blocks as the web's home page, in the same order: the song of the day,
-// "Weiterhören", the favourites and how far rating has come.
+// The same blocks as the web's home page, in the same order: the song of the day,
+// "Weiterhören", the favourites, how far rating has come and where the lyrics come from.
 
 @UnstableApi
 @Composable
@@ -114,6 +115,8 @@ fun HomeScreen(vm: AppViewModel, onGo: (String) -> Unit) {
             favorites(data.favorites, vm, onGo)
             // Only with a server: offline the page has no counts of its own to gate on.
             if (data.stars.isNotEmpty()) item { RatingPanel(stars, onGo) }
+            // Null offline and from a server without it.
+            data.lyrics?.let { item { LyricsPanel(it) } }
             // The downloads while offline, and a server older than 0.30.0.
             if (data.recentlyAdded.isNotEmpty()) {
                 item { Shelf("Zuletzt hinzugefügt", data.recentlyAdded, vm) }
@@ -377,15 +380,44 @@ private fun ratingColor(stars: Int): Color {
     }
 }
 
+/** One part of a [SharePanel]; without [onClick] it has no list to open. */
+private class SharePart(val label: String, val count: Int, val color: Color, val onClick: (() -> Unit)? = null)
+
+@Composable
+private fun Modifier.opens(part: SharePart): Modifier = part.onClick?.let { pressable(onClick = it) } ?: this
+
 @Composable
 private fun RatingPanel(counts: Map<String, Int>, onGo: (String) -> Unit) {
-    val colors = SonorusTheme.colors
     val count = { stars: Int -> counts[stars.toString()] ?: 0 }
-    val rated = (1..5).sumOf(count)
-    val total = rated + count(0)
+    SharePanel(
+        "Bewertet",
+        done = (1..5).sumOf(count),
+        RATING_PARTS.map { stars ->
+            SharePart(starLabel(stars), count(stars), ratingColor(stars)) { onGo(Routes.stars(listOf(stars))) }
+        },
+    )
+}
+
+@Composable
+private fun LyricsPanel(counts: LyricsCounts) {
+    SharePanel(
+        "Lyrics",
+        done = counts.file + counts.lrc,
+        listOf(
+            SharePart("In der Datei", counts.file, ratingColor(5)),
+            SharePart("LRC-Datei", counts.lrc, ratingColor(3)),
+            SharePart("Keine Lyrics", counts.none, ratingColor(0)),
+        ),
+    )
+}
+
+@Composable
+private fun SharePanel(title: String, done: Int, all: List<SharePart>) {
+    val colors = SonorusTheme.colors
+    val total = all.sumOf { it.count }
     if (total == 0) return
-    val parts = RATING_PARTS.filter { count(it) > 0 }
-    Section("Bewertet") {
+    val parts = all.filter { it.count > 0 }
+    Section(title) {
         Column(
             Modifier
                 .padding(horizontal = 16.dp)
@@ -397,9 +429,9 @@ private fun RatingPanel(counts: Map<String, Int>, onGo: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(Fmt.percent(rated.toDouble() / total), style = num(18.sp), color = colors.accent)
+                Text(Fmt.percent(done.toDouble() / total), style = num(18.sp), color = colors.accent)
                 Text(
-                    "${Fmt.number(rated)} von ${Fmt.plural(total, "Song", "Songs")}",
+                    "${Fmt.number(done)} von ${Fmt.plural(total, "Song", "Songs")}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textDim,
                 )
@@ -409,13 +441,13 @@ private fun RatingPanel(counts: Map<String, Int>, onGo: (String) -> Unit) {
                 Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(colors.surface2),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                parts.forEach { stars ->
+                parts.forEach { part ->
                     Box(
                         Modifier
-                            .weight(maxOf(count(stars).toFloat(), total * 0.005f))
+                            .weight(maxOf(part.count.toFloat(), total * 0.005f))
                             .fillMaxHeight()
-                            .background(ratingColor(stars))
-                            .pressable { onGo(Routes.stars(listOf(stars))) }
+                            .background(part.color)
+                            .opens(part)
                     )
                 }
             }
@@ -423,15 +455,15 @@ private fun RatingPanel(counts: Map<String, Int>, onGo: (String) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                parts.forEach { stars ->
+                parts.forEach { part ->
                     Row(
-                        Modifier.pressable { onGo(Routes.stars(listOf(stars))) },
+                        Modifier.opens(part),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(ratingColor(stars)))
-                        Text(starLabel(stars), style = MaterialTheme.typography.bodySmall, color = colors.textDim)
-                        Text(Fmt.number(count(stars)), style = num(11.sp), color = colors.textFaint)
+                        Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(part.color))
+                        Text(part.label, style = MaterialTheme.typography.bodySmall, color = colors.textDim)
+                        Text(Fmt.number(part.count), style = num(11.sp), color = colors.textFaint)
                     }
                 }
             }
