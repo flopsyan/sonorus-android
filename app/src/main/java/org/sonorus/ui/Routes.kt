@@ -48,6 +48,7 @@ object Routes {
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
     const val STATS = "stats"
+    const val STATS_ITEM = "stats/{list}/{id}?range={range}&period={period}"
     const val PROFILE = "profile"
     const val NOTICES = "notices"
     const val ACCOUNTS = "accounts"
@@ -72,6 +73,8 @@ object Routes {
     fun videoCollection(id: Int) = "videos/collections/$id"
     fun videoPerson(id: Int) = "videos/people/$id"
     fun watch(id: Int, fromStart: Boolean = false) = if (fromStart) "watch/$id?t=0" else "watch/$id"
+    fun statsItem(list: String, id: Int, range: String, period: String?) =
+        if (period.isNullOrEmpty()) "stats/$list/$id?range=$range" else "stats/$list/$id?range=$range&period=$period"
 }
 
 /** The label of a star playlist, with 0 meaning "not rated yet". */

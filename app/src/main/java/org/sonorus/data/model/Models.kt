@@ -332,6 +332,8 @@ data class Prefs(
     val albumSort: SortPref = SortPref("title", "asc"),
     val trackSort: SortPref = SortPref("title", "asc"),
     val statsRange: String = "day",
+    /** `music,spoken,video` or a part of it; empty means all three. Written by the web too. */
+    val statsMedia: String = "",
     /**
      * Tiles or a list, per collection - `artists`, `albums`, `genres`.
      *

@@ -497,7 +497,7 @@ private fun titleFor(route: String?, data: Bootstrap): String = when (route) {
     Routes.SEARCH -> "Suche"
     Routes.DOWNLOADS -> "Downloads"
     Routes.SETTINGS -> "Einstellungen"
-    Routes.STATS -> "Statistik"
+    Routes.STATS, Routes.STATS_ITEM -> "Statistik"
     Routes.PROFILE -> "Profil"
     else -> data.siteName
 }

@@ -624,15 +624,36 @@ class SonorusApi(private val session: Session) {
         }
     })
 
-    /**
-     * One period at a time.
-     *
-     * No offset: which hour, day and year a play belongs to is decided by the
-     * **server's** clock, so the same history reads the same on the phone, in
-     * the browser and in another country.
-     */
-    suspend fun stats(range: String? = null, period: String? = null): StatsResponse =
-        get("/api/stats", mapOf("range" to range, "period" to period))
+    // --- Statistics ---------------------------------------------------------------
+    //
+    // One period at a time, and no offset: which hour, day and year a play belongs
+    // to is decided by the server's clock, so the history reads the same everywhere.
+
+    suspend fun statsOverview(range: String, period: String?, media: String): StatsOverview =
+        get("/api/stats/overview", mapOf("range" to range, "period" to period, "media" to media))
+
+    suspend fun statsHabits(range: String, period: String?, media: String): StatsHabits =
+        get("/api/stats/habits", mapOf("range" to range, "period" to period, "media" to media))
+
+    suspend fun statsTop(list: String, range: String, period: String?, offset: Int, limit: Int): StatsPage =
+        get(
+            "/api/stats/top/$list",
+            mapOf(
+                "range" to range,
+                "period" to period,
+                "offset" to offset.toString(),
+                "limit" to limit.toString(),
+            ),
+        )
+
+    suspend fun statsItem(list: String, id: Int, range: String, period: String?): StatsItemResponse =
+        get("/api/stats/item/$list/$id", mapOf("range" to range, "period" to period))
+
+    suspend fun statsDecades(range: String, period: String?): StatsDecades =
+        get("/api/stats/decades", mapOf("range" to range, "period" to period))
+
+    suspend fun statsLibrary(range: String, period: String?): StatsLibrary =
+        get("/api/stats/library", mapOf("range" to range, "period" to period))
 
     // --- Films and series -------------------------------------------------------
 

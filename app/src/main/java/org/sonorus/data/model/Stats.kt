@@ -3,162 +3,183 @@ package org.sonorus.data.model
 import kotlinx.serialization.Serializable
 
 /**
- * The statistics answer, from `src/models/stats.js`.
- *
- * The page reads the history **one period at a time**: the width says how wide
- * a period is (day / week / month / year / all) and the key says which one. The
- * chart is the breakdown *inside* that period, and the top lists answer for
- * exactly the same period - which is what makes the two say the same thing.
- *
- * **All four libraries count.** The playtime, the chart and the averages read
- * music, podcasts, audiobooks and radio plays alike; only the three top lists
- * and the Songs / Interpreten / Alben counts stay music, because one 70-minute
- * episode outweighs a dozen songs.
+ * The statistics answers, from `src/models/stats.js`. Every one of them is for one
+ * period: the width (`day|week|month|year|all`) and the key say which.
  */
 @Serializable
-data class StatsResponse(
-    val library: LibraryStats = LibraryStats(),
-    /** The three spoken libraries, the way [library] speaks for the music one. */
-    val spoken: SpokenLibraries = SpokenLibraries(),
-    val listening: Listening = Listening(),
+data class StatsPeriod(
+    val range: String = "day",
+    val key: String = "",
+    /** The two ends the arrows may not step past; `all` has neither. */
+    val first: String = "",
+    val current: String = "",
+    val firstPlay: String? = null,
 )
 
-/**
- * The library numbers of the spoken word, one block per library.
- *
- * The three shapes are the ones the podcast and book screens already parse -
- * this only gathers them, so nothing new had to be described to the parser.
- */
+/** `/api/stats/overview`. */
 @Serializable
-data class SpokenLibraries(
-    val podcasts: PodcastStats = PodcastStats(),
-    val books: SpokenStats = SpokenStats(),
-    val dramas: SpokenStats = SpokenStats(),
+data class StatsOverview(
+    val period: StatsPeriod = StatsPeriod(),
+    /** The media the totals were counted for. */
+    val media: List<String> = listOf("music", "spoken", "video"),
+    val totals: OverviewTotals = OverviewTotals(),
+    /** Rows per list in the period, deliberately not narrowed by the media choice. */
+    val lists: Map<String, Int> = emptyMap(),
+    /** `music podcast book drama movie show`, not narrowed by the media choice either. */
+    val kinds: Map<String, StatAmount> = emptyMap(),
+    val lifetime: StatLifetimeSummary = StatLifetimeSummary(),
 )
 
 @Serializable
-data class Listening(
-    val totals: StatTotals = StatTotals(),
-    val average: StatAverage = StatAverage(),
-    val period: StatPeriod = StatPeriod(),
-    val chart: List<ChartPoint> = emptyList(),
-    val top: TopLists = TopLists(),
-)
-
-/** Lifetime numbers - these deliberately ignore the selected period. */
-@Serializable
-data class StatTotals(
+data class OverviewTotals(
     val plays: Int = 0,
     val seconds: Double = 0.0,
-    val firstPlay: String? = null,
-    val lastPlay: String? = null,
+    val activeDays: Int = 0,
     val tracks: Int = 0,
     val artists: Int = 0,
     val albums: Int = 0,
-    val activeDays: Int = 0,
-    /** Days since the first play, quiet ones included. */
-    val days: Int = 1,
-    val bestDay: BestDay? = null,
+    /** Songs first heard in the period. */
+    val discovered: Int = 0,
 )
 
 @Serializable
-data class BestDay(val day: String = "", val plays: Int = 0, val seconds: Double = 0.0)
+data class StatAmount(val plays: Int = 0, val seconds: Double = 0.0)
 
-/**
- * Only measured averages, nothing projected. Each one divides time that was
- * really listened to by a span that has really passed - a "pro Jahr" after two
- * days of listening would be a guess, and this page does not guess.
- */
+/** Everything since the first play, for the chosen media. */
 @Serializable
-data class StatAverage(
+data class StatLifetimeSummary(
+    val plays: Int = 0,
+    val seconds: Double = 0.0,
+    val activeDays: Int = 0,
+    val days: Int = 0,
+    val bestDay: StatDay? = null,
+    val average: StatAverages = StatAverages(),
+)
+
+@Serializable
+data class StatAverages(
     val day: Double = 0.0,
     val activeDay: Double = 0.0,
     val play: Double = 0.0,
     val playsPerDay: Double = 0.0,
 )
 
-/**
- * [first] and [current] are the two ends the navigator may not step past, so
- * greying out an arrow needs no round trip. `all` carries no key at all, which
- * is what hides the arrows entirely.
- */
+/** `/api/stats/decades`, music only, by album year. */
 @Serializable
-data class StatPeriod(
-    val range: String = "day",
-    val key: String = "",
-    val first: String = "",
-    val current: String = "",
-    val totals: PeriodTotals = PeriodTotals(),
-    /** The same period, split by the library it was listened to in. */
-    val kinds: KindTotals = KindTotals(),
-)
+data class StatsDecades(val decades: List<StatDecade> = emptyList())
 
-/**
- * How much of the period was music and how much was spoken word.
- *
- * Every library is here even when it was silent, and that is the point: a row
- * reading "Podcasts 0 Sek." is what tells the reader that podcasts are counted
- * on this page, and an absent one would tell them nothing. [total] is what the
- * readout above the table says - the four added up.
- */
+/** [decade] is null for songs without a year. */
 @Serializable
-data class KindTotals(
-    val music: KindTotal = KindTotal(),
-    val podcast: KindTotal = KindTotal(),
-    val book: KindTotal = KindTotal(),
-    val drama: KindTotal = KindTotal(),
-    val movie: KindTotal = KindTotal(),
-    val show: KindTotal = KindTotal(),
-    val total: KindTotal = KindTotal(),
+data class StatDecade(val decade: Int? = null, val plays: Int = 0, val seconds: Double = 0.0)
+
+/** `/api/stats/library`: what the libraries hold, and how much of the music ran in the period. */
+@Serializable
+data class StatsLibrary(
+    val library: LibraryStats = LibraryStats(),
+    val coverage: StatCoverage = StatCoverage(),
+    val spoken: StatSpoken = StatSpoken(),
 )
 
 @Serializable
-data class KindTotal(val plays: Int = 0, val seconds: Double = 0.0)
+data class StatCoverage(val heard: Int = 0, val total: Int = 0)
 
 @Serializable
-data class PeriodTotals(
-    val plays: Int = 0,
+data class StatSpoken(
+    val podcasts: PodcastStats = PodcastStats(),
+    val books: SpokenStats = SpokenStats(),
+    val dramas: SpokenStats = SpokenStats(),
+)
+
+/** `/api/stats/habits`. [hours] has 24 entries, [weekdays] 7 with Monday first. */
+@Serializable
+data class StatsHabits(
+    val period: StatsPeriod = StatsPeriod(),
+    val days: List<StatDay> = emptyList(),
+    val hours: List<Double> = emptyList(),
+    val weekdays: List<Double> = emptyList(),
+    val records: StatRecords = StatRecords(),
+)
+
+@Serializable
+data class StatDay(val day: String = "", val plays: Int = 0, val seconds: Double = 0.0)
+
+@Serializable
+data class StatRecords(
     val seconds: Double = 0.0,
-    val tracks: Int = 0,
-    val artists: Int = 0,
-    val albums: Int = 0,
+    val activeDays: Int = 0,
+    val elapsedDays: Int = 0,
+    val perActiveDay: Double = 0.0,
+    val streak: StatStreak? = null,
+    val bestDay: StatDay? = null,
+    val bestWeek: StatWeek? = null,
 )
 
 @Serializable
-data class ChartPoint(val key: String = "", val plays: Int = 0, val seconds: Double = 0.0)
+data class StatStreak(val days: Int = 0, val from: String = "", val to: String = "")
 
+/** A week by its Monday. */
 @Serializable
-data class TopLists(
-    val tracks: List<TopEntry> = emptyList(),
-    val artists: List<TopEntry> = emptyList(),
-    val albums: List<TopEntry> = emptyList(),
-    /**
-     * All three spoken libraries in one list. What is ranked is the show, the
-     * book or the radio play - never the file, because a book is one thing
-     * whose parts are never shown, and a list of parts would name the same
-     * book forty times. [TopEntry.kind] says which library a row came from.
-     */
-    val spoken: List<TopEntry> = emptyList(),
-    /** Films and whole series; [TopEntry.kind] is "movie" or "show". */
-    val videos: List<TopEntry> = emptyList(),
+data class StatWeek(val key: String = "", val seconds: Double = 0.0)
+
+/** `/api/stats/top/:list`, one page. */
+@Serializable
+data class StatsPage(
+    val list: String = "",
+    val offset: Int = 0,
+    val total: Int = 0,
+    val items: List<StatItem> = emptyList(),
 )
 
-/** One shape for all three lists - an artist puts its name in [title] too. */
+/** One row of any list. Which of the counts is there depends on the list. */
 @Serializable
-data class TopEntry(
+data class StatItem(
+    val rank: Int = 0,
     val id: Int = 0,
     val title: String = "",
-    val artist: String = "",
-    val album: String = "",
-    val artistId: Int? = null,
-    val albumId: Int? = null,
+    val sub: String? = null,
     val cover: String? = null,
-    /** Only on the artist list, and only for "Various": the same mosaic as the artist page. */
+    /** Artists ("Various") and genres: the 2x2 mosaic. */
     val covers: List<String> = emptyList(),
     val plays: Int = 0,
     val seconds: Double = 0.0,
-    /** Only on the artist list: how many distinct tracks were played. */
-    val tracks: Int = 0,
-    /** Only on the spoken list: "podcast", "book" or "drama". */
-    val kind: String = "",
+    val albumId: Int? = null,
+    val artistId: Int? = null,
+    val tracks: Int? = null,
+    val artists: Int? = null,
+    val episodes: Int? = null,
 )
+
+/** `/api/stats/item/:list/:id`. */
+@Serializable
+data class StatsItemResponse(
+    val period: StatsPeriod = StatsPeriod(),
+    val list: String = "",
+    val item: StatItem = StatItem(),
+    /** Null when the item was not played in the period. */
+    val inPeriod: StatPlace? = null,
+    val total: StatLifetime = StatLifetime(),
+    /** From the item's first week to now, quiet weeks included. */
+    val weeks: List<StatWeek> = emptyList(),
+    val months: List<StatMonth> = emptyList(),
+    val habit: StatHabit? = null,
+)
+
+@Serializable
+data class StatPlace(val rank: Int = 0, val plays: Int = 0, val seconds: Double = 0.0)
+
+@Serializable
+data class StatLifetime(
+    val plays: Int = 0,
+    val seconds: Double = 0.0,
+    val starts: Int = 0,
+    val skips: Int = 0,
+    val firstPlay: String? = null,
+    val lastPlay: String? = null,
+)
+
+@Serializable
+data class StatMonth(val key: String = "", val rank: Int? = null, val seconds: Double = 0.0)
+
+/** Monday = 0. */
+@Serializable
+data class StatHabit(val weekday: Int = 0, val hour: Int = 0)

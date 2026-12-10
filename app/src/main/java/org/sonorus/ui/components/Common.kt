@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -267,6 +268,7 @@ fun Chip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     count: Int? = null,
+    icon: ImageVector? = null,
     onClick: () -> Unit,
 ) {
     val colors = SonorusTheme.colors
@@ -294,6 +296,7 @@ fun Chip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size(14.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
         if (count != null) {
             Text(count.toString(), style = num(11.sp), color = quiet)

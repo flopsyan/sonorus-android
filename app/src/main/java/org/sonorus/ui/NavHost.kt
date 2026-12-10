@@ -41,6 +41,7 @@ import org.sonorus.ui.screens.ProfileScreen
 import org.sonorus.ui.screens.SearchScreen
 import org.sonorus.ui.screens.SettingsScreen
 import org.sonorus.ui.screens.StarsScreen
+import org.sonorus.ui.screens.StatsItemScreen
 import org.sonorus.ui.screens.StatsScreen
 import org.sonorus.ui.screens.TracksScreen
 import org.sonorus.ui.screens.MovieScreen
@@ -115,7 +116,25 @@ fun SonorusNavHost(vm: AppViewModel, nav: NavHostController) {
         composable(Routes.SETTINGS) { SettingsScreen(vm, go) }
         composable(Routes.NOTICES) { NoticesScreen(vm, go) }
         composable(Routes.ACCOUNTS) { AccountsScreen(vm) }
-        composable(Routes.STATS) { StatsScreen(vm) }
+        composable(Routes.STATS) { StatsScreen(vm, go) }
+        composable(
+            Routes.STATS_ITEM,
+            arguments = listOf(
+                navArgument("list") { type = NavType.StringType },
+                navArgument("id") { type = NavType.IntType },
+                navArgument("range") { type = NavType.StringType; defaultValue = "day" },
+                navArgument("period") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+        ) {
+            StatsItemScreen(
+                vm,
+                it.arguments?.getString("list").orEmpty(),
+                it.arguments?.getInt("id") ?: 0,
+                it.arguments?.getString("range") ?: "day",
+                it.arguments?.getString("period"),
+                go,
+            )
+        }
         composable(Routes.PROFILE) { ProfileScreen(vm) }
 
         composable(

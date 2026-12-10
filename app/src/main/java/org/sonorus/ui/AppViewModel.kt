@@ -888,6 +888,11 @@ class AppViewModel : ViewModel() {
         bootstrap?.let { _phase.value = AppPhase.Ready(it.copy(prefs = it.prefs.copy(statsRange = range))) }
     }
 
+    fun saveStatsMedia(media: String) {
+        viewModelScope.launch { runCatching { api.setPref("statsMedia", JsonPrimitive(media)) } }
+        bootstrap?.let { _phase.value = AppPhase.Ready(it.copy(prefs = it.prefs.copy(statsMedia = media))) }
+    }
+
     fun setTheme(mode: ThemeMode) {
         _theme.value = mode
     }
