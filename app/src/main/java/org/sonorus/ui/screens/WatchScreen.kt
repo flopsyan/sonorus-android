@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,6 +70,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,6 +117,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -154,6 +157,21 @@ private const val SAMPLE_H = 108
 // high bitrate stops sooner; a download is local and keeps the defaults.
 private const val AHEAD_MS = 5 * 60_000
 
+// Session ids must be unique, and the next episode's player starts before the last one is let go.
+private var videoSessions = 0
+
+/** A stream that stops this far before the end was cut off, not played out. */
+private const val EARLY_END = 10.0
+
+internal fun endedEarly(mode: String, at: Double, duration: Double): Boolean =
+    (mode == "remux" || mode == "encode") && duration > 0 && at < duration - EARLY_END
+
+internal fun droppedConnection(errorCode: Int): Boolean = errorCode in setOf(
+    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+)
+
 /**
  * One film or episode, full screen and always in landscape.
  *
@@ -174,6 +192,8 @@ fun WatchScreen(vm: AppViewModel, id: Int, fromStart: Boolean, onBack: () -> Uni
     }
     BackHandler(onBack = onBack)
     LaunchedEffect(Unit) { vm.player.pause() }
+    // "Von vorne" counts once: the route keeps `t=0`, and a rebuilt activity carries on.
+    var restarted by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         val result = info
@@ -184,13 +204,13 @@ fun WatchScreen(vm: AppViewModel, id: Int, fromStart: Boolean, onBack: () -> Uni
                 Spacer(Modifier.height(12.dp))
                 Text("Zurück", color = SonorusTheme.colors.accent, modifier = Modifier.clickable(onClick = onBack).padding(8.dp))
             }
-            else -> VideoPlayer(vm, result.getOrThrow(), fromStart, onBack, onNext)
+            else -> VideoPlayer(vm, result.getOrThrow(), fromStart && !restarted, { restarted = true }, onBack, onNext)
         }
     }
 }
 
 /**
- * Landscape, no system bars, screen on. Called by the shell for as long as the
+ * Landscape, no system bars. Called by the shell for as long as the
  * route is a player, not by the player itself: going on to the next episode
  * swaps one player for another, and the old one letting go of landscape would
  * turn the phone upright between the two.
@@ -209,12 +229,10 @@ fun FullscreenLandscape() {
         // Android 15 and up draw into the camera cutout anyway; older ones need asking.
         val cutoutBefore = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) window?.attributes?.layoutInDisplayCutoutMode else null
         window?.setCutoutMode(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES)
-        view.keepScreenOn = true
         onDispose {
             cutoutBefore?.let { window?.setCutoutMode(it) }
             bars?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = before
-            view.keepScreenOn = false
         }
     }
 }
@@ -290,8 +308,12 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
                 .build()
         }
 
+    // Its own session, so a headset's play and pause reach the film and not the paused music.
+    private val mediaSession = MediaSession.Builder(context, player).setId("video-${++videoSessions}").build()
+
     private val local: File? = vm.lib.store.videoFileOf(info.id)
     private val localKind: String? = vm.lib.store.videoOf(info.id)?.kind
+    private val localAudio: Int? = vm.lib.store.videoOf(info.id)?.audio
 
     var mode by mutableStateOf("")
     private var offset = 0.0
@@ -314,6 +336,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     var forceComplete = false
 
     private var failed = 0
+    private var recoveredAt = 0L
     private var loadSeq = 0
     private var seekJob: Job? = null
     private var subSeq = 0
@@ -327,6 +350,19 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     private var lastTick = 0L
 
     val duration: Double get() = info.duration
+
+    /** A prepared download carries only the one audio track it was made with. */
+    val audioChoices: List<AudioInfo>
+        get() = if (mode == "local" && localKind != "file") info.audio.filter { it.index == audio } else info.audio
+
+    /** Asks for the stream again at the same place, at most once in ten seconds so a dead one still fails. */
+    private fun recover(): Boolean {
+        val t = System.currentTimeMillis()
+        if (t - recoveredAt <= 10_000 || vm.offline.value) return false
+        recoveredAt = t
+        load(now(), paused = !player.playWhenReady)
+        return true
+    }
 
     fun now(): Double = pending ?: (offset + player.currentPosition / 1000.0)
 
@@ -344,6 +380,8 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
                 if (state == Player.STATE_ENDED) {
+                    // A stream the server stopped (a second device took over) ends early and cleanly.
+                    if (endedEarly(mode, now(), duration) && recover()) return
                     ended = true
                     forceComplete = true
                     save(force = true)
@@ -357,6 +395,8 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
             override fun onTracksChanged(tracks: Tracks) = applyAudio(tracks)
 
             override fun onPlayerError(e: PlaybackException) {
+                // A dropped stream is picked up where it was, as on the web, not converted.
+                if ((mode == "remux" || mode == "encode") && droppedConnection(e.errorCode) && recover()) return
                 failed++
                 // What the phone refused as it is gets one more try the expensive way.
                 val force = when (mode) {
@@ -395,7 +435,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
             if (useLocal && local != null) {
                 mode = "local"
                 offset = 0.0
-                audio = if (localKind == "file") audioIndex ?: defaultAudio() else info.audio.firstOrNull()?.index
+                audio = if (localKind == "file") audioIndex ?: defaultAudio() else localAudio ?: info.audio.firstOrNull()?.index
                 if (player.currentMediaItem == null) {
                     player.setMediaItem(MediaItem.fromUri(Uri.fromFile(local)))
                     player.prepare()
@@ -472,10 +512,10 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
         } else {
             pending = target
             seekJob?.cancel()
-            val paused = !player.playWhenReady
             seekJob = scope.launch {
                 delay(350)
-                load(target, paused = paused)
+                // Read after the wait: a play or pause tapped meanwhile counts.
+                load(target, paused = !player.playWhenReady)
             }
         }
         clock = target
@@ -486,7 +526,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
         vm.saveVideoPref("videoAudioLang", JsonPrimitive(track.lang)) { it.copy(videoAudioLang = track.lang) }
         if (mode == "local" && localKind != "file") return
         audio = track.index
-        if (mode == "local") applyAudio(player.currentTracks) else load(now(), audioIndex = track.index)
+        if (mode == "local") applyAudio(player.currentTracks) else load(now(), audioIndex = track.index, paused = !player.playWhenReady)
     }
 
     fun pickSubtitle(key: String?, remember: Boolean = true) {
@@ -586,13 +626,21 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     fun release() {
         save(force = true)
         reportWatched()
+        mediaSession.release()
         player.release()
     }
 }
 
 @UnstableApi
 @Composable
-private fun VideoPlayer(vm: AppViewModel, info: PlayerInfo, fromStart: Boolean, onBack: () -> Unit, onNext: (Int) -> Unit) {
+private fun VideoPlayer(
+    vm: AppViewModel,
+    info: PlayerInfo,
+    fromStart: Boolean,
+    onStarted: () -> Unit,
+    onBack: () -> Unit,
+    onNext: (Int) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val session = remember(info.id) { VideoSession(context, vm, info, scope) }
@@ -605,6 +653,7 @@ private fun VideoPlayer(vm: AppViewModel, info: PlayerInfo, fromStart: Boolean, 
     var surface by remember { mutableStateOf<SurfaceView?>(null) }
     var surfaceBounds by remember { mutableStateOf<android.graphics.Rect?>(null) }
     val inPip = rememberInPip()
+    BackHandler(enabled = panel && !inPip) { panel = false }
     val autoplay = vm.prefs.videoAutoplay
     val poke = {
         controls = true
@@ -614,8 +663,17 @@ private fun VideoPlayer(vm: AppViewModel, info: PlayerInfo, fromStart: Boolean, 
     DisposableEffect(session) {
         val start = if (fromStart) 0.0 else info.progress.position
         session.load(start)
+        onStarted()
         session.pickSubtitle(session.defaultSubtitle(), remember = false)
         onDispose { session.release() }
+    }
+
+    // Awake while it plays; paused, the screen may go off like anywhere else.
+    val view = LocalView.current
+    val awake = session.wantsPlay && !session.ended
+    DisposableEffect(view, awake) {
+        view.keepScreenOn = awake
+        onDispose { view.keepScreenOn = false }
     }
 
     // A stop pauses and keeps the place: the window closed, the phone locked, or left while paused.
@@ -753,7 +811,7 @@ private fun VideoPlayer(vm: AppViewModel, info: PlayerInfo, fromStart: Boolean, 
             )
         }
 
-        if (session.buffering || session.pending != null) {
+        if ((session.buffering || session.pending != null) && session.error == null) {
             CircularProgressIndicator(color = colors.accent, modifier = Modifier.size(if (inPip) 24.dp else 44.dp))
         }
         session.error?.let {
@@ -809,7 +867,7 @@ private fun VideoPlayer(vm: AppViewModel, info: PlayerInfo, fromStart: Boolean, 
                     ) {
                         Icon(
                             if (session.wantsPlay && !session.ended) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            if (session.wantsPlay) "Pause" else "Abspielen",
+                            if (session.wantsPlay && !session.ended) "Pause" else "Abspielen",
                             tint = Color.White,
                             modifier = Modifier.size(44.dp),
                         )
@@ -904,12 +962,15 @@ private fun NextCard(label: String, fill: Float, modifier: Modifier, onPlay: () 
         Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.2f))) {
             Box(Modifier.fillMaxWidth(fill).height(3.dp).background(colors.accent))
         }
-        Text(
-            "Ausblenden",
-            color = Color.White.copy(alpha = 0.7f),
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(top = 8.dp).clickable(onClick = onDismiss),
-        )
+        // A full-height target of its own: a near miss would start the next episode.
+        Box(Modifier.heightIn(min = 48.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.CenterStart) {
+            Text(
+                "Ausblenden",
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(end = 16.dp),
+            )
+        }
     }
 }
 
@@ -929,7 +990,7 @@ private fun TracksPanel(session: VideoSession, autoplay: Boolean, onAutoplay: (B
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("TON", style = org.sonorus.ui.theme.RackLabel, color = Color.White.copy(alpha = 0.6f))
-        for (a in info.audio) {
+        for (a in session.audioChoices) {
             val (main, tech) = VideoFmt.audioLabel(a)
             PanelRow(main, tech, a.index == session.audio) { session.pickAudio(a) }
         }

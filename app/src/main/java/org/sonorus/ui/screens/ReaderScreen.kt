@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -787,7 +788,7 @@ private class ReaderClient(
                 response.code,
                 // A WebView refuses a response with an empty reason phrase.
                 response.message.ifEmpty { "OK" },
-                emptyMap(),
+                headersFor(url),
                 ByteArrayInputStream(response.body.bytes()),
             )
         }.getOrNull()
@@ -820,9 +821,14 @@ private class ReaderClient(
 
             else -> null
         } ?: return null
-        return WebResourceResponse(piece.mime, "utf-8", 200, "OK", emptyMap(),
+        return WebResourceResponse(piece.mime, "utf-8", 200, "OK", headersFor(url),
             ByteArrayInputStream(piece.bytes))
     }
+
+    /** The book's own files carry the server's CSP, which a response built here would otherwise drop. */
+    private fun headersFor(url: String): Map<String, String> =
+        if (url.removePrefix(vm.api.serverUrl).startsWith(readPrefix)) mapOf("Content-Security-Policy" to LocalBook.CSP)
+        else emptyMap()
 
     /**
      * The paging script and its sheet ship with the app (copies of the server's
@@ -1012,7 +1018,8 @@ private fun JumpBackChip(label: String, onClick: () -> Unit) {
                 .clip(RoundedCornerShape(20.dp))
                 .background(colors.surface)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1043,11 +1050,14 @@ private fun ChapterSheet(
                 .heightIn(max = 460.dp)
                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 .background(colors.surface)
+                .keepTaps()
         ) {
             SheetHead("Kapitel", onDismiss)
+            // The chapter the top bar names: the last mark at or before this document.
+            val marked = book.chapters.lastOrNull { it.index <= current }
             LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
                 items(book.chapters) { chapter ->
-                    val here = chapter.index == current
+                    val here = chapter === marked
                     Text(
                         chapter.title.ifEmpty { "Ohne Titel" },
                         style = MaterialTheme.typography.bodyMedium,
@@ -1085,6 +1095,7 @@ private fun StyleSheet(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 .background(colors.surface)
+                .keepTaps()
                 .padding(bottom = 16.dp)
         ) {
             SheetHead("Schrift", onDismiss)
@@ -1119,11 +1130,16 @@ private fun StyleSheet(
     }
 }
 
+/** A tap on the sheet itself stays there instead of reaching the backdrop, which closes it. */
+@Composable
+private fun Modifier.keepTaps(): Modifier =
+    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+
 @Composable
 private fun SheetHead(title: String, onDismiss: () -> Unit) {
     val colors = SonorusTheme.colors
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1132,7 +1148,7 @@ private fun SheetHead(title: String, onDismiss: () -> Unit) {
             color = colors.text,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Close, "Schließen", tint = colors.textDim)
         }
     }

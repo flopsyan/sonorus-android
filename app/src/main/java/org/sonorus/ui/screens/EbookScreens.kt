@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import org.sonorus.data.model.Ebook
 import org.sonorus.ui.AppViewModel
 import org.sonorus.ui.Fmt
 import org.sonorus.ui.LoadBox
+import org.sonorus.ui.LocalOffline
 import org.sonorus.ui.Routes
 import org.sonorus.ui.components.CardGridSkeleton
 import org.sonorus.ui.components.ConfirmDialog
@@ -80,12 +82,13 @@ const val EBOOK_COVER_RATIO = 2f / 3f
 @Composable
 fun EbooksScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     val load = rememberLoad("ebooks") { vm.lib.ebooks() }
+    val offline = LocalOffline.current
 
     LoadBox(load, skeleton = { CardGridSkeleton() }) { data ->
         if (data.authors.isEmpty()) {
             return@LoadBox EmptyNote(
-                "Noch keine E-Books. Sonorus liest sie aus dem Ordner, den der Server " +
-                    "eingehängt hat - ein Ordner je Autor, darin ein Ordner je Buch."
+                if (offline) "Offline stehen hier nur heruntergeladene E-Books, noch ist keins da."
+                else "Auf dem Server liegen noch keine E-Books."
             )
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -237,7 +240,10 @@ private fun EbookDownload(vm: AppViewModel, book: Ebook) {
     var confirmingRemove by remember { mutableStateOf(false) }
 
     val progress = state.running[book.id]
-    val here = remember(state) { vm.ebookDownloads.statusOf(book.id) == EbookDownloadStatus.DONE }
+    // Read on every pass, not kept per state: a removal changes the store, not the state.
+    val status = vm.ebookDownloads.statusOf(book.id)
+    val here = status == EbookDownloadStatus.DONE
+    if (LocalOffline.current && !here) return
 
     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         if (progress != null) {
@@ -273,6 +279,12 @@ private fun EbookDownload(vm: AppViewModel, book: Ebook) {
                     tint = colors.accent,
                     modifier = Modifier.size(24.dp),
                 )
+                status == EbookDownloadStatus.FAILED -> Icon(
+                    Icons.Filled.ErrorOutline,
+                    state.failed[book.id] ?: "Fehlgeschlagen - erneut versuchen",
+                    tint = colors.danger,
+                    modifier = Modifier.size(24.dp),
+                )
                 else -> Icon(
                     Icons.Filled.Download,
                     "Herunterladen",
@@ -302,7 +314,8 @@ private fun EbookDownload(vm: AppViewModel, book: Ebook) {
 
 private fun ebookSub(b: Ebook): String = when {
     b.progress.finished -> "gelesen"
-    b.progress.started -> "noch ${(100 - b.progress.read * 100).toInt()} %"
+    // Rounded the way the page's "Gelesen" is, so the two add up to 100.
+    b.progress.started -> "noch ${100 - (b.progress.read * 100).toInt()} %"
     else -> Fmt.plural(b.documents, "Kapitel", "Kapitel")
 }
 

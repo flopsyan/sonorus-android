@@ -10,13 +10,13 @@ class VideoFormatTest {
     @Test
     fun `a subtitle track says under its language what kind it is`() {
         assertEquals("Englisch" to "Untertitel", VideoFmt.subtitleLabel(SubtitleInfo(lang = "eng", supported = true)))
-        assertEquals("Englisch" to "Closed Captions", VideoFmt.subtitleLabel(SubtitleInfo(lang = "eng", sdh = true, supported = true)))
+        assertEquals("Englisch" to "Untertitel für Hörgeschädigte", VideoFmt.subtitleLabel(SubtitleInfo(lang = "eng", sdh = true, supported = true)))
     }
 
     @Test
     fun `a file next to the video says so, a bitmap track keeps its note`() {
         assertEquals(
-            "Englisch" to "Closed Captions · Datei",
+            "Englisch" to "Untertitel für Hörgeschädigte · Datei",
             VideoFmt.subtitleLabel(SubtitleInfo(lang = "en", sdh = true, supported = true, external = true)),
         )
         assertEquals(
