@@ -1158,6 +1158,9 @@ class PlayerController(
         exoPlayer.addMediaItems(mediaItems(tracks.drop(index + 1)))
     }
 
+    /** The media id of the item last transitioned to. */
+    private var openItem: String? = null
+
     private inner class PlayerListener : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // The part that is being left keeps its position, or a book of
@@ -1166,17 +1169,24 @@ class PlayerController(
             flushHeard(ended = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
             progressTrack = null
             progressSent = 0.0
-            // Repeat-one plays the same row again, which is a second play.
-            resetListening()
+            // Repeat-one plays the same row again, which is a second play. The same song
+            // reopened (quality switch, offline recovery) is still the one listen.
+            val reopened = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                mediaItem?.mediaId == openItem
+            openItem = mediaItem?.mediaId
+            if (!reopened) resetListening()
             val index = exoPlayer.currentMediaItemIndex
             // The next part of a book carries its own position, and an automatic
             // advance would otherwise start it at zero - the one place a book of
-            // several files could still lose where the listener was.
+            // several files could still lose where the listener was. Only then:
+            // a chapter or a part opened by hand names its own start.
             val next = _state.value.let { it.queue.getOrNull(it.order.getOrNull(index) ?: -1) }
             // A one-time lossless exception belongs to the song it was given
             // for and to nothing that follows it.
             quality.forgetExceptionUnless(next?.id)
-            if (next != null && next.isSpoken && next.resumeAt > 1.0 && exoPlayer.currentPosition < 1000) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                next != null && next.isSpoken && next.resumeAt > 1.0 && exoPlayer.currentPosition < 1000
+            ) {
                 exoPlayer.seekTo((next.resumeAt * 1000).toLong())
             }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
