@@ -2,8 +2,10 @@ package org.sonorus.ui
 
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.sonorus.data.ApiJson
+import org.sonorus.data.model.StatsItemResponse
 import org.sonorus.ui.screens.importSummary
 import org.sonorus.ui.screens.withScheme
 
@@ -36,5 +38,14 @@ class SystemScreensTest {
     fun `a typed scheme is kept`() {
         assertEquals("https://musik.example.com", withScheme("https://musik.example.com"))
         assertEquals("http://10.0.2.2:3111", withScheme("http://10.0.2.2:3111"))
+    }
+
+    @Test
+    fun `an item without measured time has no habit instead of Monday at midnight`() {
+        val body = """{"ok":true,"list":"tracks","item":{"id":1,"title":"x"},
+            "total":{"plays":0,"seconds":0,"starts":2,"skips":2},"habit":{"weekday":null,"hour":null}}"""
+        val habit = ApiJson.decodeFromString<StatsItemResponse>(body).habit
+        assertNull(habit?.weekday)
+        assertNull(habit?.hour)
     }
 }

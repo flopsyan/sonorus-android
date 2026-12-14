@@ -180,6 +180,6 @@ data class StatLifetime(
 @Serializable
 data class StatMonth(val key: String = "", val rank: Int? = null, val seconds: Double = 0.0)
 
-/** Monday = 0. */
+/** Monday = 0. Both null when no time was measured for the item. */
 @Serializable
-data class StatHabit(val weekday: Int = 0, val hour: Int = 0)
+data class StatHabit(val weekday: Int? = null, val hour: Int? = null)
