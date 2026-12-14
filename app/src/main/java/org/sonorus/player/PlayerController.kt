@@ -299,18 +299,35 @@ class PlayerController(
      * past second ten finished. Seeking back out of the tail un-finishes it,
      * which is why the track is still followed after it was marked complete.
      */
-    private fun reportProgress(force: Boolean = false) {
+    private fun reportProgress() {
         val track = _state.value.current ?: return
         if (!track.isSpoken) return
         val position = exoPlayer.currentPosition / 1000.0
         val duration = exoPlayer.duration.takeIf { it > 0 }?.div(1000.0) ?: track.duration
         if (duration <= 0) return
-        if (!force && progressTrack == track.id && kotlin.math.abs(position - progressSent) < PROGRESS_EVERY) return
+        if (progressTrack == track.id && kotlin.math.abs(position - progressSent) < PROGRESS_EVERY) return
+        sendProgress(track, position, position >= duration - minOf(30.0, duration * 0.05))
+    }
 
+    /**
+     * The spoken track [tick] last saw and where it stood. A transition has already moved the
+     * playhead into the next item, so the part being left is flushed from here.
+     */
+    private class Heard(val track: Track, val position: Double, val duration: Double)
+    private var heard: Heard? = null
+
+    /** Flushes the part being left; [ended] when it played to its end. */
+    private fun flushHeard(ended: Boolean) {
+        val h = heard ?: return
+        heard = null
+        if (h.duration <= 0) return
+        val position = if (ended) h.duration else h.position
+        sendProgress(h.track, position, ended || position >= h.duration - minOf(30.0, h.duration * 0.05))
+    }
+
+    private fun sendProgress(track: Track, position: Double, done: Boolean) {
         progressTrack = track.id
         progressSent = position
-        val tail = minOf(30.0, duration * 0.05)
-        val done = position >= duration - tail
 
         // Written onto the download first, and while online as well as offline.
         // A downloaded book that forgets its place the moment the network goes
@@ -350,6 +367,9 @@ class PlayerController(
     private fun tick() {
         val playing = exoPlayer.isPlaying
         val positionSec = exoPlayer.currentPosition / 1000.0
+        heard = _state.value.current?.takeIf { it.isSpoken }?.let {
+            Heard(it, positionSec, exoPlayer.duration.takeIf { d -> d > 0 }?.div(1000.0) ?: it.duration)
+        }
         _state.value = _state.value.copy(
             positionMs = exoPlayer.currentPosition,
             durationMs = exoPlayer.duration.takeIf { it > 0 } ?: 0,
@@ -1094,8 +1114,9 @@ class PlayerController(
     private inner class PlayerListener : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // The part that is being left keeps its position, or a book of
-            // several files would forget the boundary it just crossed.
-            reportProgress(force = true)
+            // several files would forget the boundary it just crossed. AUTO means
+            // it played to its end, which nothing else reports as finished.
+            flushHeard(ended = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
             progressTrack = null
             progressSent = 0.0
             // Repeat-one plays the same row again, which is a second play.
@@ -1129,7 +1150,10 @@ class PlayerController(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) reportListening()
+            if (playbackState == Player.STATE_ENDED) {
+                reportListening()
+                flushHeard(ended = true)
+            }
             if (playbackState == Player.STATE_READY) {
                 recoveries = 0
                 failedInRow = 0
