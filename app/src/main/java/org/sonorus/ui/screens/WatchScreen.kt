@@ -155,6 +155,18 @@ private const val SAMPLE_H = 108
 // high bitrate stops sooner; a download is local and keeps the defaults.
 private const val AHEAD_MS = 5 * 60_000
 
+/** A stream that stops this far before the end was cut off, not played out. */
+private const val EARLY_END = 10.0
+
+internal fun endedEarly(mode: String, at: Double, duration: Double): Boolean =
+    (mode == "remux" || mode == "encode") && duration > 0 && at < duration - EARLY_END
+
+internal fun droppedConnection(errorCode: Int): Boolean = errorCode in setOf(
+    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+)
+
 /**
  * One film or episode, full screen and always in landscape.
  *
@@ -317,6 +329,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     var forceComplete = false
 
     private var failed = 0
+    private var recoveredAt = 0L
     private var loadSeq = 0
     private var seekJob: Job? = null
     private var subSeq = 0
@@ -330,6 +343,15 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     private var lastTick = 0L
 
     val duration: Double get() = info.duration
+
+    /** Asks for the stream again at the same place, at most once in ten seconds so a dead one still fails. */
+    private fun recover(): Boolean {
+        val t = System.currentTimeMillis()
+        if (t - recoveredAt <= 10_000 || vm.offline.value) return false
+        recoveredAt = t
+        load(now(), paused = !player.playWhenReady)
+        return true
+    }
 
     fun now(): Double = pending ?: (offset + player.currentPosition / 1000.0)
 
@@ -347,6 +369,8 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
                 if (state == Player.STATE_ENDED) {
+                    // A stream the server stopped (a second device took over) ends early and cleanly.
+                    if (endedEarly(mode, now(), duration) && recover()) return
                     ended = true
                     forceComplete = true
                     save(force = true)
@@ -360,6 +384,8 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
             override fun onTracksChanged(tracks: Tracks) = applyAudio(tracks)
 
             override fun onPlayerError(e: PlaybackException) {
+                // A dropped stream is picked up where it was, as on the web, not converted.
+                if ((mode == "remux" || mode == "encode") && droppedConnection(e.errorCode) && recover()) return
                 failed++
                 // What the phone refused as it is gets one more try the expensive way.
                 val force = when (mode) {
