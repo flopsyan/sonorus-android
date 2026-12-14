@@ -1,6 +1,9 @@
 package org.sonorus.ui.screens
 
 import android.annotation.SuppressLint
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -73,7 +76,9 @@ import org.sonorus.data.ReaderFont
 import org.sonorus.data.ReaderStyle
 import org.sonorus.data.download.LocalBook
 import org.sonorus.data.model.Ebook
+import org.sonorus.data.model.EbookResponse
 import org.sonorus.ui.AppViewModel
+import org.sonorus.ui.Load
 import org.sonorus.ui.LoadBox
 import org.sonorus.ui.components.Chip
 import org.sonorus.ui.components.RackLabelText
@@ -117,8 +122,15 @@ import kotlin.math.roundToInt
 @Composable
 fun ReaderScreen(vm: AppViewModel, id: Int, onBack: () -> Unit) {
     val load = rememberLoad("ebookRead", id) { vm.lib.ebook(id) }
-    LoadBox(load) { data -> Reader(vm, data.book, onBack) }
+    // Once open, the book stays: an offline flip refetches, and a new Reader would reopen
+    // at the stored place, which lags the page on screen.
+    val opened = remember(id) { Opened() }
+    if (opened.response == null) opened.response = load.value
+    val kept = opened.response?.let { Load(it, null, false, load.reload) } ?: load
+    LoadBox(kept) { data -> Reader(vm, data.book, onBack) }
 }
+
+private class Opened(var response: EbookResponse? = null)
 
 /** What the page is showing right now, as `reader.js` last reported it. */
 private data class PageState(val page: Int = 0, val pages: Int = 1, val ratio: Double = 0.0)
@@ -137,7 +149,8 @@ private fun Reader(vm: AppViewModel, book: Ebook, onBack: () -> Unit) {
     // because changing it loads a page; the place inside it is not, because
     // the page owns that and only reports it.
     var doc by remember { mutableIntStateOf(book.progress.doc.coerceIn(0, lastDoc(book))) }
-    var page by remember { mutableStateOf(PageState()) }
+    // Until the page reports, the place asked for: a save before that must not store page one.
+    var page by remember { mutableStateOf(PageState(ratio = book.progress.ratio)) }
     var overlay by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf(Sheet.NONE) }
 
@@ -155,22 +168,40 @@ private fun Reader(vm: AppViewModel, book: Ebook, onBack: () -> Unit) {
 
     var web by remember { mutableStateOf<WebView?>(null) }
 
-    val latestDoc by rememberUpdatedState(doc)
-    val latestPage by rememberUpdatedState(page)
+    // What the view is already showing. **Not state**, and that is the point:
+    // `update` runs on every recomposition, and the page reports its own state
+    // through the bridge - so a plain `loadUrl` in there reloads the document
+    // every time the reader turns a page, which is a reload loop and a blank
+    // screen. These say what has really been done to the view.
+    val shown = remember { Loaded() }
 
-    fun save(finished: Boolean = false) {
-        vm.saveEbookProgress(book.id, latestDoc, latestPage.ratio, finished)
+    // The bridge is called on a WebView thread; on the main thread a report always sees the
+    // `doc` and `page` of the turn before it, not a value one recomposition old.
+    val main = remember { Handler(Looper.getMainLooper()) }
+
+    // A finished book stays finished when it is opened again, as on the web.
+    fun save(finished: Boolean = book.progress.finished) {
+        vm.saveEbookProgress(book.id, doc, page.ratio, finished)
     }
 
-    fun here(): Place = Place(latestDoc, latestPage.ratio, paging.pageOfBook(latestDoc, latestPage))
+    fun here(): Place = Place(doc, page.ratio, paging.pageOfBook(doc, page))
+
+    fun open(target: Int, at: Double, fromEnd: Boolean) {
+        enterAt = at
+        enterFromEnd = fromEnd
+        doc = target
+        page = PageState(ratio = at)
+    }
+
+    // Until the document asked for has loaded, the old one still answers taps and reports.
+    fun settled(): Boolean =
+        !shown.arriving && shown.url == vm.api.ebookReadUrl(book.id, hrefOf(book, doc))
 
     fun goToDoc(next: Int, fromEnd: Boolean) {
         val target = next.coerceIn(0, lastDoc(book))
         if (target == doc) return
         save()
-        enterAt = if (fromEnd) 1.0 else 0.0
-        enterFromEnd = fromEnd
-        doc = target
+        open(target, if (fromEnd) 1.0 else 0.0, fromEnd)
     }
 
     /** A jump the reader can undo: anywhere in the book, from anywhere in it. */
@@ -182,9 +213,7 @@ private fun Reader(vm: AppViewModel, book: Ebook, onBack: () -> Unit) {
             web?.evalReader("Reader.goToRatio($at)")
             return
         }
-        enterAt = at
-        enterFromEnd = false
-        doc = to
+        open(to, at, fromEnd = false)
     }
 
     // The chip is a way back, not a fixture. Half a minute is long enough to
@@ -216,8 +245,10 @@ private fun Reader(vm: AppViewModel, book: Ebook, onBack: () -> Unit) {
     val bridge = remember {
         object {
             @JavascriptInterface
-            fun onState(json: String) {
-                val o = runCatching { JSONObject(json) }.getOrNull() ?: return
+            fun onState(json: String) = main.post {
+                // The old document's last word must not count for the one loading.
+                if (!settled()) return@post
+                val o = runCatching { JSONObject(json) }.getOrNull() ?: return@post
                 val state = PageState(
                     page = o.optInt("page", 0),
                     pages = o.optInt("pages", 1).coerceAtLeast(1),
@@ -226,20 +257,24 @@ private fun Reader(vm: AppViewModel, book: Ebook, onBack: () -> Unit) {
                 page = state
                 // The chapter on screen is a measurement too, and the first one
                 // to arrive - the estimate for the rest is built on it.
-                paging.saw(latestDoc, state.pages)
+                if (!shown.standingIn) paging.saw(doc, state.pages)
                 if (o.optString("reason") == "turn") save()
             }
 
             @JavascriptInterface
-            fun onTap() {
+            fun onTap() = main.post {
                 overlay = !overlay
             }
 
-            /** Ran off an end of the chapter: the next one, or the one before. */
+            /**
+             * Ran off an end of the chapter: the next one, or the one before. A second tap
+             * on the old document while the next one loads would skip a chapter.
+             */
             @JavascriptInterface
-            fun onEdge(where: String) {
-                if (where == "end") goToDoc(latestDoc + 1, fromEnd = false)
-                else goToDoc(latestDoc - 1, fromEnd = true)
+            fun onEdge(where: String) = main.post {
+                if (!settled()) return@post
+                if (where == "end") goToDoc(doc + 1, fromEnd = false)
+                else goToDoc(doc - 1, fromEnd = true)
             }
 
             /**
@@ -248,20 +283,20 @@ private fun Reader(vm: AppViewModel, book: Ebook, onBack: () -> Unit) {
              * browser out of a reading view.
              */
             @JavascriptInterface
-            fun onLink(href: String) {
-                val clean = href.substringBefore('#')
-                val target = book.spine.indexOfFirst { it.endsWith(clean) }
+            fun onLink(href: String) = main.post {
+                // reader.js hands over the resolved path, so `../Text/x.xhtml` and
+                // encoded names match the spine too.
+                val path = Uri.decode(href.substringBefore('#'))
+                    .substringAfter("/api/ebooks/books/${book.id}/read/")
+                // An empty name ends every path and would open the first document.
+                if (path.isEmpty()) return@post
+                val target = book.spine.indexOf(path).takeIf { it >= 0 }
+                    ?: book.spine.indexOfFirst { it.endsWith(path) }
                 if (target >= 0) jumpTo(target, 0.0)
             }
         }
     }
 
-    // What the view is already showing. **Not state**, and that is the point:
-    // `update` runs on every recomposition, and the page reports its own state
-    // through the bridge - so a plain `loadUrl` in there reloads the document
-    // every time the reader turns a page, which is a reload loop and a blank
-    // screen. These three say what has really been done to the view.
-    val shown = remember { Loaded() }
     val url = vm.api.ebookReadUrl(book.id, hrefOf(book, doc))
     val latestStyle by rememberUpdatedState(style)
 
@@ -294,21 +329,36 @@ private fun Reader(vm: AppViewModel, book: Ebook, onBack: () -> Unit) {
                     )
                     readerDefaults(colors)
                     addJavascriptInterface(bridge, "SonorusReader")
-                    webViewClient = ReaderClient(vm, book) {
+                    webViewClient = ReaderClient(vm, book, onStandIn = { shown.standingIn = it }) { finished ->
+                        // The end of a load that was replaced by the next one.
+                        if (Uri.parse(finished).path != Uri.parse(shown.url).path) {
+                            return@ReaderClient
+                        }
                         applyStyle(this, latestStyle, colors)
                         shown.style = latestStyle
-                        shown.footer = null
+                        // Pushed here too: two equal reports cause no recomposition.
+                        val text = paging.footerText(doc, page)
+                        shown.footer = text
+                        evalReader("Reader.footer(${JSONObject.quote(text)})")
                         // Land where the reader was. reader.js holds on to the
-                        // share until it has broken the text into columns, so
-                        // this may be said before there is a page to say it of.
-                        if (enterFromEnd) evalReader("Reader.goToEnd()")
-                        else evalReader("Reader.goToRatio(${enterAt})")
+                        // share until it has broken the text into columns, and
+                        // drops it once the reader has turned a page here. The
+                        // entry is spent once: a second finish of the same
+                        // document keeps the page the reader has turned to.
+                        val entering = shown.arriving
+                        shown.arriving = false
+                        when {
+                            !entering -> evalReader("Reader.enter(${page.ratio})")
+                            enterFromEnd -> evalReader("Reader.enterAtEnd()")
+                            else -> evalReader("Reader.enter(${enterAt})")
+                        }
                     }
                 }
             },
             update = { view ->
                 if (shown.url != url) {
                     shown.url = url
+                    shown.arriving = true
                     view.loadUrl(url)
                     return@AndroidView
                 }
@@ -359,9 +409,7 @@ private fun Reader(vm: AppViewModel, book: Ebook, onBack: () -> Unit) {
                         if (to.doc == doc) {
                             web?.evalReader("Reader.goToRatio(${to.ratio})")
                         } else {
-                            enterAt = to.ratio
-                            enterFromEnd = false
-                            doc = to.doc
+                            open(to.doc, to.ratio, fromEnd = false)
                         }
                     },
                 )
@@ -410,6 +458,10 @@ private class Loaded(
     var url: String = "",
     var style: ReaderStyle? = null,
     var footer: String? = null,
+    /** Between asking for a document and its `onPageFinished`. */
+    var arriving: Boolean = false,
+    /** The document on screen is the page standing in for a chapter that did not load. */
+    @Volatile var standingIn: Boolean = false,
 )
 
 // --- Counting the pages of a whole book ---------------------------------------
@@ -605,8 +657,8 @@ private fun MeasuringView(
             val pages = withTimeoutOrNull(SLOW_CHAPTER_MS) {
                 measureChapter(web, vm, book, doc, style, colors)
             }
-            if (pages == null) failed = true
-            paging.saw(doc, pages ?: 1)
+            // Not one page: the estimate stands in, and the run is not stored.
+            if (pages == null) failed = true else paging.saw(doc, pages)
         }
         // A run that gave up on a chapter is not worth keeping: it would be
         // read back as fact on every later open, and the book would be one
@@ -627,8 +679,8 @@ private suspend fun measureChapter(
     doc: Int,
     style: ReaderStyle,
     colors: SonorusColors,
-): Int = suspendCancellableCoroutine { cont ->
-    web.webViewClient = ReaderClient(vm, book) {
+): Int? = suspendCancellableCoroutine { cont ->
+    web.webViewClient = ReaderClient(vm, book, onStandIn = null) {
         applyStyle(this, style, colors)
         countPages(this, 0) { pages -> if (cont.isActive) cont.resume(pages) }
     }
@@ -643,17 +695,18 @@ private suspend fun measureChapter(
  * never drawn and therefore never given a frame - the reader's own measurement
  * runs on `requestAnimationFrame` and would simply never happen here.
  */
-private fun countPages(web: WebView, tries: Int, then: (Int) -> Unit) {
+private fun countPages(web: WebView, tries: Int, then: (Int?) -> Unit) {
     web.postDelayed({
         web.evaluateJavascript("window.Reader ? Reader.measureNow() : null") { answer ->
             val seen = measurementIn(answer)
-            if (seen.fonts || tries >= FONT_TRIES) then(seen.pages)
+            // No reader on the page means the chapter did not load (offline).
+            if (seen.fonts || tries >= FONT_TRIES) then(seen.pages.takeIf { seen.loaded })
             else countPages(web, tries + 1, then)
         }
     }, if (tries == 0) SETTLE_MS else FONT_WAIT_MS)
 }
 
-private data class Measurement(val pages: Int, val fonts: Boolean)
+private data class Measurement(val pages: Int, val fonts: Boolean, val loaded: Boolean = true)
 
 /**
  * The measurement out of what `evaluateJavascript` hands back.
@@ -662,10 +715,10 @@ private data class Measurement(val pages: Int, val fonts: Boolean)
  * the reader's - so it is unwrapped once before it is read.
  */
 private fun measurementIn(answer: String?): Measurement {
-    if (answer.isNullOrBlank() || answer == "null") return Measurement(1, false)
+    if (answer.isNullOrBlank() || answer == "null") return Measurement(1, false, loaded = false)
     val inner = runCatching { JSONObject("{\"v\":$answer}").getString("v") }.getOrNull()
-        ?: return Measurement(1, false)
-    val o = runCatching { JSONObject(inner) }.getOrNull() ?: return Measurement(1, false)
+        ?: return Measurement(1, false, loaded = false)
+    val o = runCatching { JSONObject(inner) }.getOrNull() ?: return Measurement(1, false, loaded = false)
     return Measurement(o.optInt("pages", 1).coerceAtLeast(1), o.optBoolean("fonts", false))
 }
 
@@ -703,7 +756,12 @@ private fun WebView.readerDefaults(colors: SonorusColors) {
 private class ReaderClient(
     private val vm: AppViewModel,
     private val book: Ebook,
-    private val onReady: WebView.() -> Unit,
+    /**
+     * Set for the visible reader: a chapter that fails to load becomes a page saying so,
+     * and this hears whether the document loading now is such a page.
+     */
+    private val onStandIn: ((Boolean) -> Unit)?,
+    private val onReady: WebView.(url: String) -> Unit,
 ) : WebViewClient() {
 
     override fun shouldInterceptRequest(
@@ -716,8 +774,11 @@ private class ReaderClient(
         // A downloaded book is read off the phone even with the server right
         // there: it is already here, and it is the only way the same screen
         // works on a train.
-        fromDisk(url)?.let { return it }
-        return runCatching {
+        fromDisk(view, url)?.let {
+            if (request.isForMainFrame) onStandIn?.invoke(false)
+            return it
+        }
+        val answer = runCatching {
             val response = vm.api.client.newCall(Request.Builder().url(url).build()).execute()
             val type = response.header("Content-Type").orEmpty()
             WebResourceResponse(
@@ -730,18 +791,29 @@ private class ReaderClient(
                 ByteArrayInputStream(response.body.bytes()),
             )
         }.getOrNull()
+        if (!request.isForMainFrame || onStandIn == null) return answer
+        // Without reader.js a failed chapter takes no tap at all, not even for the menu.
+        val failed = answer == null || answer.statusCode >= 400
+        onStandIn(failed)
+        return if (failed) {
+            WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(UNAVAILABLE))
+        } else {
+            answer
+        }
     }
 
     override fun onPageFinished(view: WebView, url: String) {
-        view.onReady()
+        view.onReady(url)
     }
 
-    /** The book and the reader's own files, out of the downloads. */
-    private fun fromDisk(url: String): WebResourceResponse? {
+    /** The book and the reader's own files, out of the app or the downloads. */
+    private fun fromDisk(view: WebView, url: String): WebResourceResponse? {
         val path = url.removePrefix(vm.api.serverUrl).substringBefore('?')
         val piece = when {
-            path.startsWith(READER_ASSETS) || path.startsWith(FONT_ASSETS) ->
-                LocalBook.asset(vm.lib.store, path)
+            path.startsWith(READER_ASSETS) ->
+                bundled(view, path) ?: LocalBook.asset(vm.lib.store, path)
+
+            path.startsWith(FONT_ASSETS) -> LocalBook.asset(vm.lib.store, path)
 
             path.startsWith(readPrefix) ->
                 LocalBook.entry(vm.lib.store, book, decode(path.removePrefix(readPrefix)))
@@ -752,12 +824,27 @@ private class ReaderClient(
             ByteArrayInputStream(piece.bytes))
     }
 
+    /**
+     * The paging script and its sheet ship with the app (copies of the server's
+     * `public/reader/`), so a fix reaches the phone without a server deploy, and over
+     * the copy cached with the first downloaded book, which is never refreshed.
+     */
+    private fun bundled(view: WebView, path: String): LocalBook.Piece? {
+        val name = path.substringAfterLast('/')
+        val bytes = runCatching {
+            view.context.assets.open("reader/$name").use { it.readBytes() }
+        }.getOrNull() ?: return null
+        return LocalBook.Piece(LocalBook.mimeOf(name), bytes)
+    }
+
     private val readPrefix get() = "/api/ebooks/books/${book.id}/read/"
 
     private fun decode(name: String): String =
         runCatching { URLDecoder.decode(name, "UTF-8") }.getOrDefault(name)
 
     private companion object {
+        val UNAVAILABLE = ("<!doctype html><html lang=\"de\"><head>${LocalBook.HEAD}</head>" +
+            "<body><p>Dieses Kapitel lässt sich gerade nicht laden.</p></body></html>").toByteArray()
         const val READER_ASSETS = "/static/reader/"
         const val FONT_ASSETS = "/static/fonts/"
     }

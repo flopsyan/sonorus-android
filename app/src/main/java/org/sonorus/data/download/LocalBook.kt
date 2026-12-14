@@ -20,7 +20,7 @@ import java.util.zip.ZipFile
 object LocalBook {
 
     /** What the injected head asks the page to load, by the path it uses. */
-    private const val HEAD =
+    const val HEAD =
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, " +
             "maximum-scale=1, user-scalable=no\">" +
             "<link rel=\"stylesheet\" href=\"/static/reader/reader.css\">" +
