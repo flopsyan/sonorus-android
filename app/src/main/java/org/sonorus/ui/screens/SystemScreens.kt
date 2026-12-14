@@ -323,7 +323,7 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                 )
             } else {
                 Text(
-                    "Gilt nur für dieses Gerät und nur für neue Downloads.",
+                    "Gilt nur für dieses Gerät.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textDim,
                 )
@@ -344,6 +344,11 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                         Chip(quality.label, downloadQuality == quality) { vm.setDownloadQuality(quality) }
                     }
                 }
+                Text(
+                    "Gilt nur für neue Downloads.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textDim,
+                )
                 Text("Videos herunterladen", style = MaterialTheme.typography.bodyLarge, color = colors.text)
                 val videoQuality by vm.videoDownloadQuality.collectAsState()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
