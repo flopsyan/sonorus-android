@@ -51,6 +51,7 @@ import org.sonorus.data.download.DownloadStatus
 import org.sonorus.data.download.OfflineCollection
 import org.sonorus.data.model.Book
 import org.sonorus.data.model.Track
+import org.sonorus.player.PlayerState
 import org.sonorus.ui.AppViewModel
 import org.sonorus.ui.DownloadWords
 import org.sonorus.ui.Fmt
@@ -108,6 +109,17 @@ fun spokenWords(base: String): SpokenWords =
         SpokenWords("audiobooks", "Hörbücher", "Hörbuch", "Buch", "Bücher", "Bücher")
     }
 
+/**
+ * Whether a tap on [ids] only carries on. The player holds one of them and knows its place;
+ * the page's is as old as the page, and starting from it would overwrite the newer one.
+ */
+internal fun carriesOn(player: PlayerState, ids: Collection<Int>): Boolean {
+    val id = player.current?.id ?: return false
+    if (id !in ids) return false
+    // Played out, there is nothing to carry on: the tap starts it again.
+    return player.durationMs <= 0 || player.positionMs < player.durationMs - 1_000
+}
+
 // --- Podcasts ----------------------------------------------------------------
 
 @UnstableApi
@@ -135,9 +147,13 @@ fun PodcastsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
             if (data.carryOn.isNotEmpty()) {
                 item {
                     CarryOnRow("Weiterhören", data.carryOn) { episode ->
-                        vm.player.playTracks(
-                            data.carryOn, data.carryOn.indexOf(episode), "Weiterhören", "podcasts:continue"
-                        )
+                        if (carriesOn(vm.player.state.value, listOf(episode.id))) {
+                            vm.player.play()
+                        } else {
+                            vm.player.playTracks(
+                                data.carryOn, data.carryOn.indexOf(episode), "Weiterhören", "podcasts:continue"
+                            )
+                        }
                     }
                 }
             }
@@ -182,7 +198,11 @@ fun PodcastScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
                     // Playing a show means carrying on where you stopped, or the
                     // newest episode when you have not started - which is what
                     // the list is already ordered by.
-                    onPlay = { vm.player.playCollection(show.episodes, source, key) },
+                    onPlay = {
+                        val ids = show.episodes.map { it.id }
+                        if (player.sourceKey == key && carriesOn(player, ids)) vm.player.play()
+                        else vm.player.playCollection(show.episodes, source, key)
+                    },
                 )
             }
             if (show.description.isNotEmpty()) {
@@ -209,7 +229,10 @@ fun PodcastScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
                     vm = vm,
                     episode = episode,
                     running = player.current?.id == episode.id,
-                ) { vm.player.playTracks(show.episodes, index, source, key) }
+                ) {
+                    if (carriesOn(player, listOf(episode.id))) vm.player.play()
+                    else vm.player.playTracks(show.episodes, index, source, key)
+                }
             }
             if (show.episodes.isEmpty()) item { EmptyNote("Diese Sendung hat noch keine Folgen.") }
         }
@@ -353,13 +376,17 @@ fun BookScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -> Unit) 
                     // listener stopped at. They are handed to the queue and
                     // never drawn.
                     onPlay = {
-                        vm.player.playTracks(
-                            book.parts,
-                            book.resume.index.coerceIn(0, maxOf(0, book.parts.size - 1)),
-                            source,
-                            key,
-                            book.resume.offset,
-                        )
+                        if (carriesOn(vm.player.state.value, book.parts.map { it.id })) {
+                            vm.player.play()
+                        } else {
+                            vm.player.playTracks(
+                                book.parts,
+                                book.resume.index.coerceIn(0, maxOf(0, book.parts.size - 1)),
+                                source,
+                                key,
+                                book.resume.offset,
+                            )
+                        }
                     },
                     onEdit = { editing = true },
                     // The same control an album has, and the same standing
