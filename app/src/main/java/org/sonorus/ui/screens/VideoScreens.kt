@@ -204,7 +204,8 @@ private fun VideoOverview(vm: AppViewModel, onGo: (String) -> Unit) {
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(data.carryOn, key = { "${it.kind}-${it.title.id}" }) { item ->
+                        // By video: offline two started episodes of one series are two tiles.
+                        items(data.carryOn, key = { it.video.id }) { item ->
                             ContinueCard(vm, item, onGo) {
                                 scope.launch {
                                     runCatching { vm.lib.setVideoWatched(item.video.id, true) }
