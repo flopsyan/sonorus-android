@@ -15,7 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
@@ -102,6 +105,7 @@ private fun SonorusRoot() {
     // its back stack, but only while something holds that state for it - and the
     // shell leaves the composition entirely when the strip takes over.
     val branches = rememberSaveableStateHolder()
+    var loggingIn by remember { mutableStateOf(false) }
 
     // Which source answers is a fact about the whole tree, not about one screen.
     CompositionLocalProvider(LocalOffline provides offline) {
@@ -119,8 +123,11 @@ private fun SonorusRoot() {
                         initialServer = vm.api.serverUrl,
                         initialUser = SonorusApp.instance.session.username,
                         error = current.message,
-                        busy = false,
-                        onLogin = { server, user, pass -> vm.login(server, user, pass) { } },
+                        busy = loggingIn,
+                        onLogin = { server, user, pass ->
+                            loggingIn = true
+                            vm.login(server, user, pass) { loggingIn = false }
+                        },
                         onOpenDownloads = if (vm.hasDownloads) ({ vm.openDownloads() }) else null,
                     )
                     // Logged in, no server, nothing downloaded. Deliberately not

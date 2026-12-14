@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.sonorus.data.ApiJson
 import org.sonorus.ui.screens.importSummary
+import org.sonorus.ui.screens.withScheme
 
 class SystemScreensTest {
 
@@ -23,5 +24,17 @@ class SystemScreensTest {
     @Test
     fun `an import without open notices says only what came in`() {
         assertEquals("40 Songs importiert.", importSummary(imported(40, 0, 0)))
+    }
+
+    @Test
+    fun `a typed address without a scheme gets https`() {
+        assertEquals("https://musik.example.com", withScheme(" musik.example.com "))
+        assertEquals("https://musik.example.com:8443/sonorus", withScheme("musik.example.com:8443/sonorus"))
+    }
+
+    @Test
+    fun `a typed scheme is kept`() {
+        assertEquals("https://musik.example.com", withScheme("https://musik.example.com"))
+        assertEquals("http://10.0.2.2:3111", withScheme("http://10.0.2.2:3111"))
     }
 }
