@@ -307,30 +307,44 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val unchanged = MediaSession.MediaItemsWithStartPosition(mediaItems, startIndex, startPositionMs)
             val picked = mediaItems.getOrNull(if (startIndex == C.INDEX_UNSET) 0 else startIndex)
-            val (parent, trackId) = picked?.mediaId?.let(MediaIds::parse)
-                ?: return Futures.immediateFuture(unchanged)
+            val leaf = picked?.mediaId?.let(MediaIds::parse)
+            val query = picked?.requestMetadata?.searchQuery
+            // The items a controller sends carry no URI, so handing them back would crash
+            // the player; a failed future makes media3 drop the request instead.
+            if (leaf == null && query == null) return Futures.immediateFailedFuture(UnsupportedOperationException())
 
             val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
             scope.launch {
                 val queued = runCatching {
-                    val list = tree.tracksOf(parent)
-                    val at = list.indexOfFirst { it.id == trackId }.coerceAtLeast(0)
-                    // The browse ids *are* the app's routes (`albums/7`), so
-                    // the node a song was tapped under is already the key the
-                    // screens compare against - put an album on in the car and
-                    // its page on the phone marks it as playing from there.
-                    app.player.adoptQueue(list, at, tree.label(parent), parent)
+                    if (leaf != null) {
+                        val (parent, trackId) = leaf
+                        val list = tree.tracksFor(parent, trackId)
+                        val at = list.indexOfFirst { it.id == trackId }
+                        // The browse ids *are* the app's routes (`albums/7`), so
+                        // the node a song was tapped under is already the key the
+                        // screens compare against - put an album on in the car and
+                        // its page on the phone marks it as playing from there.
+                        if (at >= 0) app.player.adoptQueue(list, at, tree.label(parent), parent)
+                        else app.player.adoptQueue(app.library.tracksByIds(listOf(trackId)).tracks)
+                    } else {
+                        // "Play music" with nothing named asks for something to be put on.
+                        val node = if (query.isNullOrBlank()) MediaIds.SHUFFLE
+                        else MediaIds.SEARCH.also { tree.search(query) }
+                        app.player.adoptQueue(tree.tracksOf(node), 0, tree.label(node), node)
+                    }
                 }.getOrNull()
-                future.set(
-                    if (queued == null || queued.tracks.isEmpty()) unchanged
-                    else MediaSession.MediaItemsWithStartPosition(
-                        app.player.mediaItems(queued.tracks),
-                        queued.startIndex,
-                        C.TIME_UNSET,
+                if (queued == null || queued.tracks.isEmpty()) {
+                    future.setException(UnsupportedOperationException())
+                } else {
+                    future.set(
+                        MediaSession.MediaItemsWithStartPosition(
+                            app.player.mediaItems(queued.tracks),
+                            queued.startIndex,
+                            C.TIME_UNSET,
+                        )
                     )
-                )
+                }
             }
             return future
         }
