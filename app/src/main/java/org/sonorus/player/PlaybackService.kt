@@ -78,8 +78,6 @@ private class SessionPlayer(
         modesChanged()
     }
 
-    override fun getShuffleModeEnabled() = controller.state.value.shuffle
-
     override fun setRepeatMode(repeatMode: Int) {
         controller.setRepeat(
             when (repeatMode) {
