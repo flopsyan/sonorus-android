@@ -187,8 +187,7 @@ private fun VideoOverview(vm: AppViewModel, onGo: (String) -> Unit) {
         if (data.movies.isEmpty() && data.shows.isEmpty()) {
             return@LoadBox EmptyNote(
                 if (offline) "Keine Filme oder Folgen heruntergeladen."
-                else "Noch keine Filme und Serien. Sonorus liest sie aus VIDEO_DIR auf dem Server: " +
-                    "\"movies\" mit einem Ordner je Film, \"shows\" mit einem Ordner je Serie."
+                else "Auf dem Server liegen noch keine Filme oder Serien."
             )
         }
         val featured = remember(data) { pickFeatured(data.movies + data.shows) }
@@ -834,7 +833,11 @@ fun ShowScreen(vm: AppViewModel, id: Int, startSeason: Int?, onGo: (String) -> U
             marks[e.id] = now
             scope.launch {
                 runCatching { vm.lib.setVideoWatched(e.id, now) }
-                    .onFailure { vm.say(vm.message(it), isError = true) }
+                    .onFailure {
+                        // An unchanged reload does not clear the marks, so the tap is taken back here.
+                        marks.remove(e.id)
+                        vm.say(vm.message(it), isError = true)
+                    }
                 load.reload()
             }
         }
@@ -1116,7 +1119,7 @@ private fun EpisodeRow(
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            IconButton(onClick = onToggle, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
                 Icon(
                     if (done) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
                     if (done) "Als ungesehen markieren" else "Als gesehen markieren",
@@ -1148,7 +1151,7 @@ private fun VideoDownloadIcon(vm: AppViewModel, videoId: Int, item: () -> VideoD
     val status = state.statusOf(videoId)
     if (offline && status != DownloadStatus.DONE) return
 
-    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         when (status) {
             DownloadStatus.RUNNING -> {
                 val shown by animateFloatAsState(state.progress, label = "videoRing")
@@ -1176,7 +1179,7 @@ private fun VideoDownloadIcon(vm: AppViewModel, videoId: Int, item: () -> VideoD
                     else -> vm.downloadVideos(listOf(item()))
                 }
             },
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             when (status) {
                 DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
@@ -1184,7 +1187,7 @@ private fun VideoDownloadIcon(vm: AppViewModel, videoId: Int, item: () -> VideoD
                 DownloadStatus.DONE ->
                     Icon(Icons.Filled.DownloadDone, "Heruntergeladen - antippen zum Entfernen", tint = colors.accent, modifier = Modifier.size(22.dp))
                 DownloadStatus.FAILED ->
-                    Icon(Icons.Filled.ErrorOutline, state.failed[videoId] ?: "Fehlgeschlagen - antippen für einen neuen Versuch", tint = colors.danger, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.ErrorOutline, state.failed[videoId] ?: "Fehlgeschlagen - erneut versuchen", tint = colors.danger, modifier = Modifier.size(22.dp))
                 DownloadStatus.NONE ->
                     Icon(Icons.Filled.Download, "Herunterladen", tint = colors.textDim, modifier = Modifier.size(22.dp))
             }

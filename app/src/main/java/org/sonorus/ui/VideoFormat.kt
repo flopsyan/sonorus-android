@@ -50,7 +50,7 @@ object VideoFmt {
         val parts = mutableListOf(langName(s.lang).ifEmpty { "Unbekannt" })
         if (s.forced) parts += "erzwungen"
         if (usefulTitle(s.title) && !s.forced) parts += s.title
-        val kind = if (s.sdh) "Closed Captions" else "Untertitel"
+        val kind = if (s.sdh) "Untertitel für Hörgeschädigte" else "Untertitel"
         return parts.joinToString(" · ") to when {
             !s.supported -> "Bild-Untertitel, nicht unterstützt"
             s.external -> "$kind · Datei"
