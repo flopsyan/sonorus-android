@@ -46,6 +46,22 @@ class DownloadRetryTest {
     }
 
     @Test
+    fun `a full phone is not a server that cannot be reached`() {
+        // Android's errno text. Retried as transport, the queue stood on this song for good.
+        assertFalse(DownloadRetry.isTransport(IOException("write failed: ENOSPC (No space left on device)")))
+    }
+
+    @Test
+    fun `a proxy answering for the API is retried like one answering for a file`() {
+        // What a video's ticket request throws when the proxy has lost the server.
+        assertTrue(DownloadRetry.isTransport(ApiException("not_json", "Sonorus ist nicht erreichbar (HTTP 502).")))
+        assertTrue(DownloadRetry.isTransport(ApiException("http_503", "Sonorus ist nicht erreichbar (HTTP 503).")))
+        // The server's own verdicts stay verdicts.
+        assertFalse(DownloadRetry.isTransport(ApiException("not_found", "Dieses Video gibt es nicht mehr.")))
+        assertFalse(DownloadRetry.isTransport(ApiException("http_500", "Der Server hat mit einem Fehler geantwortet.")))
+    }
+
+    @Test
     fun `the pause grows and then holds at a minute`() {
         assertEquals(2_000, DownloadRetry.delayFor(1))
         assertEquals(5_000, DownloadRetry.delayFor(2))

@@ -27,12 +27,16 @@ object DownloadRetry {
      * screen off: every next song failed at connect and was dropped too.
      */
     fun isTransport(error: Throwable): Boolean = when (error) {
-        is DownloadRefused, is DownloadLocalFailure, is ApiException -> false
-        is IOException -> true
+        is DownloadRefused, is DownloadLocalFailure -> false
+        // A proxy answering for the server is the network too: counted as a refusal, one 502 failed every queued video.
+        is ApiException -> error.code == "not_json" || error.code in TRANSIENT_CODES
+        // A full phone is not the network: retried, it said "Server nicht erreichbar" for good.
+        is IOException -> !error.message.orEmpty().contains("ENOSPC")
         else -> false
     }
 
     private val TRANSIENT_HTTP = setOf(408, 429, 502, 503, 504)
+    private val TRANSIENT_CODES = TRANSIENT_HTTP.map { "http_$it" }.toSet()
 
     /** A proxy that cannot reach the server for a moment is the network too, not a verdict on the song. */
     fun httpFailure(code: Int): IOException = when {

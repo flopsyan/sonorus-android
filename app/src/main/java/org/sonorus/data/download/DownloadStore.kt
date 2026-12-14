@@ -287,13 +287,7 @@ class DownloadStore(
             if (entry.book.id != id) entry
             else entry.copy(
                 book = entry.book.copy(
-                    progress = entry.book.progress.copy(
-                        doc = doc,
-                        ratio = ratio,
-                        finished = finished,
-                        started = true,
-                        read = if (finished) 1.0 else entry.book.progress.read,
-                    )
+                    progress = entry.book.progress.movedTo(entry.book.documents, doc, ratio, finished),
                 )
             )
         })
@@ -550,7 +544,8 @@ class DownloadStore(
         s.copy(
             tracks = kept,
             manual = s.manual.filterNot { it == trackId },
-            playlists = s.playlists.filter { c -> c.trackIds.any { it in have } },
+            // Only a collection this song was in: one still queued, or made offline and empty, stays.
+            playlists = s.playlists.filter { c -> trackId !in c.trackIds || c.trackIds.any { it in have } },
         )
     }
 

@@ -1,5 +1,6 @@
 package org.sonorus.data.sync
 
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 /**
@@ -155,6 +157,29 @@ class PendingWritesTest {
 
         queue.done(queue.first()!!.seq)
         assertTrue(reopen().isEmpty)
+    }
+
+    @Test
+    fun `a place that failed to send does not outlive the newer one that got through`() = runTest {
+        // Page 10 fails on a dying wifi and waits; page 40 goes through a minute later.
+        val first = queue.ebookProgress(3, doc = 1, ratio = 0.1, finished = false)
+        assertFalse(queue.sendNow(first) { throw IOException("timeout") })
+        assertEquals(1, queue.count)
+
+        val second = queue.ebookProgress(3, doc = 4, ratio = 0.4, finished = false)
+        assertTrue(queue.sendNow(second) { })
+
+        // Nothing is left to overwrite the server with the older place.
+        assertTrue(reopen().isEmpty)
+    }
+
+    @Test
+    fun `a write that did not get through stays queued with its newest value`() = runTest {
+        queue.videoProgress(8, position = 60.0, completed = false)
+        val seq = queue.videoProgress(8, position = 90.0, completed = false)
+        assertFalse(queue.sendNow(seq) { throw IOException("timeout") })
+
+        assertEquals(listOf(90.0), reopen().writes.map { it.position })
     }
 
     @Test

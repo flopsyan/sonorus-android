@@ -12,6 +12,7 @@ import org.sonorus.data.model.PlayerInfo
 import org.sonorus.data.model.ShowResponse
 import org.sonorus.data.model.ShowsResponse
 import org.sonorus.data.model.VideoHomeResponse
+import org.sonorus.data.sync.PendingWrite
 import org.sonorus.data.sync.PendingWrites
 import org.sonorus.data.model.AlbumResponse
 import org.sonorus.data.model.AlbumsResponse
@@ -19,6 +20,7 @@ import org.sonorus.data.model.ArtistResponse
 import org.sonorus.data.model.ArtistsResponse
 import org.sonorus.data.model.BookResponse
 import org.sonorus.data.model.Bootstrap
+import org.sonorus.data.model.Ebook
 import org.sonorus.data.model.EbookAuthorResponse
 import org.sonorus.data.model.EbookResponse
 import org.sonorus.data.model.EbooksResponse
@@ -72,6 +74,12 @@ internal fun serverAnswered(error: Throwable): Boolean = when (error) {
     is ApiException -> error.code != "not_json" && error.code != "bad_url"
     is SerializationException -> true
     else -> false
+}
+
+/** A place still queued for the server is newer than the one the server answers with. */
+internal fun withQueuedPlace(book: Ebook, queued: List<PendingWrite>): Ebook {
+    val place = queued.lastOrNull { it.kind == "ebookProgress" && it.ebookId == book.id } ?: return book
+    return book.copy(progress = book.progress.movedTo(book.documents, place.doc, place.ratio, place.completed))
 }
 
 /**
@@ -132,6 +140,8 @@ class Library(
         scope.launch { watchServer() }
     }
 
+    // Called from the connectivity collector, probes and requests at once: unlocked, a stale write could stick.
+    @Synchronized
     private fun recompute() {
         _offline.value = _manual.value || !connectivity.online.value || _unreachable.value
     }
@@ -402,7 +412,9 @@ class Library(
         if (offline.value) {
             Offline.ebook(store.snapshot, id) ?: gone("Dieses Buch")
         } else {
-            reachableAfter { api.ebook(id) }.also { store.refreshEbook(it.book) }
+            reachableAfter { api.ebook(id) }
+                .let { it.copy(book = withQueuedPlace(it.book, pending?.writes.orEmpty())) }
+                .also { store.refreshEbook(it.book) }
         }
 
     /**
@@ -415,12 +427,14 @@ class Library(
      */
     suspend fun setEbookProgress(id: Int, doc: Int, ratio: Double, finished: Boolean) {
         store.applyEbookProgress(id, doc, ratio, finished)
-        if (offline.value) {
-            pending?.ebookProgress(id, doc, ratio, finished)
-            return
-        }
-        runCatching { reachableAfter { api.setEbookProgress(id, doc, ratio, finished) } }
-            .onFailure { pending?.ebookProgress(id, doc, ratio, finished) }
+        val seq = pending?.ebookProgress(id, doc, ratio, finished)
+        if (offline.value) return
+        sendQueued(seq) { reachableAfter { api.setEbookProgress(id, doc, ratio, finished) } }
+    }
+
+    /** Queue first, then send - see [PendingWrites.sendNow]. */
+    private suspend fun sendQueued(seq: Long?, send: suspend () -> Unit) {
+        if (pending != null && seq != null) pending.sendNow(seq, send) else runCatching { send() }
     }
 
     // --- Films and series ------------------------------------------------------
@@ -466,21 +480,20 @@ class Library(
      */
     suspend fun setVideoProgress(id: Int, position: Double, completed: Boolean) {
         store.applyVideoProgress(id, if (completed) 0.0 else position, completed)
-        if (offline.value) {
-            pending?.videoProgress(id, position, completed)
-            return
-        }
-        runCatching { reachableAfter { api.setVideoProgress(id, position, completed) } }
-            .onFailure { pending?.videoProgress(id, position, completed) }
+        val seq = pending?.videoProgress(id, position, completed)
+        if (offline.value) return
+        sendQueued(seq) { reachableAfter { api.setVideoProgress(id, position, completed) } }
     }
 
     suspend fun setVideoWatched(id: Int, watched: Boolean) {
-        store.applyVideoProgress(id, 0.0, watched)
         if (offline.value) {
+            store.applyVideoProgress(id, 0.0, watched)
             pending?.videoProgress(id, 0.0, watched)
             return
         }
+        // The server first: a refusal throws, and the phone must not say "Gesehen" alone.
         reachableAfter { api.setVideoWatched(id, watched) }
+        store.applyVideoProgress(id, 0.0, watched)
     }
 
     /** A film, a whole series or one season. Needs the server: it names videos the phone may not have. */

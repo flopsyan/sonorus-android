@@ -1,5 +1,6 @@
 package org.sonorus.data.download
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -9,6 +10,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -64,23 +66,23 @@ class EbookDownloads(
         synchronized(jobs) {
             if (jobs[book.id]?.isActive == true) return
             jobs[book.id] = scope.launch {
-                _state.value = _state.value.copy(
-                    running = _state.value.running + (book.id to 0f),
-                    failed = _state.value.failed - book.id,
-                )
+                _state.update { it.copy(running = it.running + (book.id to 0f), failed = it.failed - book.id) }
                 val error = runCatching { fetch(book) }.exceptionOrNull()
-                _state.value = State(
-                    running = _state.value.running - book.id,
-                    failed = if (error == null) _state.value.failed - book.id
-                    else _state.value.failed + (book.id to errorMessage(error)),
-                )
+                // A cancel is the user's, not a failure to show; two books at once must not overwrite each other.
+                _state.update {
+                    State(
+                        running = it.running - book.id,
+                        failed = if (error == null || error is CancellationException) it.failed - book.id
+                        else it.failed + (book.id to errorMessage(error)),
+                    )
+                }
             }
         }
     }
 
     fun cancel(id: Int) {
         synchronized(jobs) { jobs.remove(id) }?.cancel()
-        _state.value = _state.value.copy(running = _state.value.running - id)
+        _state.update { it.copy(running = it.running - id) }
         store.ebookTarget(id).let { File(it.path + PART).delete() }
     }
 
@@ -94,15 +96,45 @@ class EbookDownloads(
         store.ebookDir.mkdirs()
         val target = store.ebookTarget(book.id)
         val part = File(target.path + PART)
+        stream(book.id, part)
+
+        if (!part.isFile || part.length() == 0L) throw DownloadCutShort("Die Datei kam leer an.")
+        target.delete()
+        if (!part.renameTo(target)) throw DownloadLocalFailure("Die Datei konnte nicht abgelegt werden.")
+
+        cacheReader()
+        // cacheReader swallows a cancel: a book cancelled meanwhile must not land in the index.
+        try {
+            currentCoroutineContext().ensureActive()
+        } catch (cancel: CancellationException) {
+            target.delete()
+            throw cancel
+        }
+        // Last, and only now: an entry in the index is the promise that the
+        // book behind it can be opened.
+        store.putEbook(book)
+    }
+
+    /** A 401 logs in again once, a 416 is a part longer than the file and starts over - as for a song. */
+    private suspend fun stream(id: Int, part: File, retry: Boolean = true) {
         // Resumed rather than restarted: the route sends the file, so the server
         // answers a range - the same deal a half-finished song gets.
         val have = if (part.isFile) part.length() else 0L
         val request = Request.Builder()
-            .url(api.ebookFileUrl(book.id))
+            .url(api.ebookFileUrl(id))
             .apply { if (have > 0) header("Range", "bytes=$have-") }
             .build()
 
+        val sentCookie = api.sessionCookie
         api.client.newCall(request).execute().use { response ->
+            if (response.code == 401 && retry) {
+                api.relogin(sentCookie)
+                return stream(id, part, retry = false)
+            }
+            if (response.code == 416) {
+                part.delete()
+                return stream(id, part, retry = false)
+            }
             if (!response.isSuccessful) throw DownloadRetry.httpFailure(response.code)
             val fresh = response.code != 206
             if (fresh) part.delete()
@@ -119,24 +151,13 @@ class EbookDownloads(
                         out.write(buffer, 0, read)
                         written += read
                         if (total > 0) {
-                            _state.value = _state.value.copy(
-                                running = _state.value.running +
-                                    (book.id to (written.toFloat() / total).coerceIn(0f, 1f))
-                            )
+                            val share = (written.toFloat() / total).coerceIn(0f, 1f)
+                            _state.update { it.copy(running = it.running + (id to share)) }
                         }
                     }
                 }
             }
         }
-
-        if (!part.isFile || part.length() == 0L) throw DownloadCutShort("Die Datei kam leer an.")
-        target.delete()
-        if (!part.renameTo(target)) throw DownloadLocalFailure("Die Datei konnte nicht abgelegt werden.")
-
-        cacheReader()
-        // Last, and only now: an entry in the index is the promise that the
-        // book behind it can be opened.
-        store.putEbook(book)
     }
 
     /**

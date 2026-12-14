@@ -273,6 +273,7 @@ class VideoDownloads(
                     progress = 0f
                     publish()
 
+                    val before = partsOf(next.videoId).sumOf { it.length() }
                     var error: Throwable? = null
                     val job = launch { runCatching { fetch(next) }.onFailure { error = it } }
                     current = job
@@ -282,7 +283,8 @@ class VideoDownloads(
 
                     val failure = error
                     if (!job.isCancelled && failure != null && DownloadRetry.isTransport(failure) && fruitless < MAX_RETRIES) {
-                        fruitless++
+                        // Only tries without a new byte count: a film that keeps arriving is not given up on.
+                        fruitless = if (partsOf(next.videoId).sumOf { it.length() } > before) 1 else fruitless + 1
                         synchronized(pending) {
                             pending.addFirst(next)
                             active = null
@@ -398,9 +400,10 @@ class VideoDownloads(
             .build()
         val call = api.client.newCall(request)
         this.call = call
+        val sentCookie = api.sessionCookie
         call.execute().use { response ->
             if (response.code == 401 && retry) {
-                api.relogin()
+                api.relogin(sentCookie)
                 return stream(url, part, retry = false)
             }
             if (response.code == 416) {

@@ -9,6 +9,7 @@ import org.sonorus.data.Settings
 import org.sonorus.data.SonorusApi
 import org.sonorus.data.errorMessage
 import org.sonorus.data.model.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,7 +45,7 @@ enum class DownloadStatus { NONE, QUEUED, RUNNING, DONE, FAILED }
  * while it runs; without it Android is free to kill the app the moment it goes
  * to the background, which is precisely when a long download is left alone.
  *
- * Every download is resumable: it writes `<id>.part` and asks for the rest with
+ * Every download is resumable: it writes `<id>.<quality>.part` and asks for the rest with
  * a `Range` header, which the server answers because `res.sendFile` sets
  * `acceptRanges`. The file only becomes an entry in the index once its last
  * byte is there.
@@ -624,8 +625,11 @@ class Downloads(
      * a grey plate, a lyric that did not arrive costs a button.
      */
     private suspend fun fetch(track: Track) = withContext(Dispatchers.IO) {
-        val part = File(store.audioDir, "${track.id}.part")
-        val answer = stream(track, part)
+        // Read once, at the moment the file is fetched: the part is named after it.
+        val quality = settings.downloadQuality.value
+        val part = partOf(track.id, quality)
+        partsOf(track.id).filter { it != part }.forEach { it.delete() }
+        val answer = stream(track, part, quality)
         // The server names the container it actually served in its own header;
         // the content type only says `audio/ogg`, which an Opus copy shares with
         // a Vorbis one. Purely cosmetic - the player sniffs the content either
@@ -641,6 +645,13 @@ class Downloads(
             runCatching { cover(path) }
         }
         val lyrics = if (track.hasLyrics) runCatching { api.lyrics(track.id).lyrics }.getOrNull() else null
+        // The two runCatching above swallow a cancel, and a song removed meanwhile went back into the index.
+        try {
+            currentCoroutineContext().ensureActive()
+        } catch (cancel: CancellationException) {
+            target.delete()
+            throw cancel
+        }
 
         store.put(
             DownloadedTrack(
@@ -669,29 +680,27 @@ class Downloads(
      * A 401 means the session ran out mid-download; the credentials are still
      * here, so it logs in again and asks once more rather than failing.
      */
-    private suspend fun stream(track: Track, part: File, retry: Boolean = true): Fetched {
+    private suspend fun stream(track: Track, part: File, quality: Quality, retry: Boolean = true): Fetched {
         val have = if (part.isFile) part.length() else 0L
         val request = Request.Builder()
-            // The quality is read here rather than passed down from the queue on
-            // purpose: it is the setting as it stands when the file is actually
-            // fetched, so changing it mid-run applies to what is still to come.
-            .url(api.streamUrl(track.id, settings.downloadQuality.value))
+            .url(api.streamUrl(track.id, quality))
             .apply { if (have > 0) header("Range", "bytes=$have-") }
             .get()
             .build()
 
         val call = api.client.newCall(request)
         this.call = call
+        val sentCookie = api.sessionCookie
         return call.execute().use { response ->
             if (response.code == 401 && retry) {
-                api.relogin()
-                return stream(track, part, retry = false)
+                api.relogin(sentCookie)
+                return stream(track, part, quality, retry = false)
             }
             // 416 means the part file is at least as long as the whole file -
             // a leftover from a file that has since changed. Start over.
             if (response.code == 416) {
                 part.delete()
-                return stream(track, part, retry = false)
+                return stream(track, part, quality, retry = false)
             }
             if (!response.isSuccessful) {
                 throw DownloadRetry.httpFailure(response.code)
@@ -786,7 +795,14 @@ class Downloads(
         publish()
     }
 
-    private fun partLength(track: Track): Long = File(store.audioDir, "${track.id}.part").length()
+    /** One part per quality: resumed across two, a file got an Opus head and a FLAC tail. */
+    private fun partOf(trackId: Int, quality: Quality) = File(store.audioDir, "$trackId.${quality.wire}.part")
+
+    /** Every part a song can have, with the unnamed one older builds wrote. */
+    private fun partsOf(trackId: Int): List<File> =
+        Quality.entries.map { partOf(trackId, it) } + File(store.audioDir, "$trackId.part")
+
+    private fun partLength(track: Track): Long = partsOf(track.id).sumOf { it.length() }
 
     private fun publish() {
         val queued = synchronized(pending) { pending.map { it.id } }
