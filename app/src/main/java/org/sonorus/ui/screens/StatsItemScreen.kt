@@ -164,7 +164,9 @@ private fun ItemBody(vm: AppViewModel, data: StatsItemResponse, onGo: (String) -
                 // Server time without a zone, so the date part is taken as it is.
                 total.firstPlay?.let { ValueRow("Zuerst gehört", Periods.dayTitle(it.take(10))) }
                 total.lastPlay?.let { ValueRow("Zuletzt gehört", Periods.dayTitle(it.take(10))) }
-                data.habit?.let { ValueRow("Meist gehört", Periods.habit(it.weekday, it.hour)) }
+                data.habit?.let { h ->
+                    if (h.weekday != null && h.hour != null) ValueRow("Meist gehört", Periods.habit(h.weekday, h.hour))
+                }
                 ValueRow("Übersprungen", "${Fmt.number(total.skips)} von ${Fmt.number(total.starts)}")
             }
         }

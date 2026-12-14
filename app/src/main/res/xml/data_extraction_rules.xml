@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A phone-to-phone transfer ignores allowBackup="false" from Android 12 on. The
+  session is encrypted with a key that never leaves the old phone's Keystore, so
+  the copied file cannot be opened on the new one and the app would not start.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="sonorus_session.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="sonorus_session.xml" />
+    </device-transfer>
+</data-extraction-rules>

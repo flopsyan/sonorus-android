@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -66,6 +70,13 @@ fun LoginScreen(
     var server by remember { mutableStateOf(initialServer) }
     var user by remember { mutableStateOf(initialUser) }
     var pass by remember { mutableStateOf("") }
+    val ready = !busy && server.isNotBlank() && user.isNotBlank() && pass.isNotBlank()
+    val submit = {
+        if (ready) {
+            server = withScheme(server)
+            onLogin(server, user.trim(), pass)
+        }
+    }
 
     Box(
         Modifier
@@ -112,6 +123,7 @@ fun LoginScreen(
                     value = user,
                     onValueChange = { user = it },
                     label = "Benutzername",
+                    autofill = ContentType.Username,
                 )
                 Field(
                     value = pass,
@@ -119,6 +131,8 @@ fun LoginScreen(
                     label = "Passwort",
                     password = true,
                     imeAction = ImeAction.Done,
+                    autofill = ContentType.Password,
+                    onDone = submit,
                 )
 
                 if (error.isNotEmpty()) {
@@ -132,9 +146,9 @@ fun LoginScreen(
                 SonorusButton(
                     text = if (busy) "Wird angemeldet …" else "Anmelden",
                     primary = true,
-                    enabled = !busy && server.isNotBlank() && user.isNotBlank() && pass.isNotBlank(),
+                    enabled = ready,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { onLogin(server.trim(), user.trim(), pass) },
+                    onClick = submit,
                 )
             }
 
@@ -156,6 +170,14 @@ fun LoginScreen(
             }
         }
     }
+}
+
+private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
+
+/** "musik.example.com" is what people type; the server is only reachable over HTTPS anyway. */
+internal fun withScheme(typed: String): String {
+    val address = typed.trim()
+    return if (SCHEME.containsMatchIn(address)) address else "https://$address"
 }
 
 /** How long the letter just typed stays readable before it is masked. */
@@ -196,6 +218,9 @@ private fun Field(
     password: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
+    /** What a password manager is told the field holds. */
+    autofill: ContentType? = null,
+    onDone: () -> Unit = {},
 ) {
     val colors = SonorusTheme.colors
     // The last letter is readable for a moment after it is typed, and only
@@ -238,6 +263,10 @@ private fun Field(
                 imeAction = imeAction,
                 autoCorrectEnabled = if (password) false else null,
             ),
+            keyboardActions = KeyboardActions(onDone = {
+                defaultKeyboardAction(ImeAction.Done)
+                onDone()
+            }),
             shape = RoundedCornerShape(8.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.accent,
@@ -248,7 +277,7 @@ private fun Field(
                 focusedContainerColor = colors.surface2,
                 unfocusedContainerColor = colors.surface2,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { autofill?.let { contentType = it } },
         )
     }
 }

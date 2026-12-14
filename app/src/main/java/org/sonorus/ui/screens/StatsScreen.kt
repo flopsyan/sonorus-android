@@ -352,7 +352,8 @@ private fun CalendarCard(range: Range, habits: StatsHabits) {
     StatCard {
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             CardTitle("Kalender", Modifier.weight(1f))
-            habits.records.streak?.let {
+            // One day is not a run; the web leaves it out as well.
+            habits.records.streak?.takeIf { it.days > 1 }?.let {
                 Text(
                     "${Fmt.plural(it.days, "Tag", "Tage")} am Stück",
                     style = num(11.5.sp),

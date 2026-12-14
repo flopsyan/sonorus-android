@@ -75,6 +75,7 @@ fun NoticesScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     var missing by remember { mutableStateOf<List<MissingTrack>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var dropping by remember { mutableStateOf<MissingTrack?>(null) }
+    var clearing by remember { mutableStateOf(false) }
 
     // One load for both: the page is one page, and two spinners over two lists
     // that always arrive together would only say the same thing twice.
@@ -124,7 +125,7 @@ fun NoticesScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                                     val done = current.size - it.issues.size
                                     issues = it.issues
                                     vm.say(
-                                        if (done > 0) "$done Mitteilung(en) erledigt."
+                                        if (done > 0) "${Fmt.plural(done, "Mitteilung", "Mitteilungen")} erledigt."
                                         else "Nichts Neues gefunden.",
                                     )
                                     vm.refreshQuietly()
@@ -134,16 +135,7 @@ fun NoticesScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                         }
                     }
                     if (current.isNotEmpty()) {
-                        SonorusButton("Alle verwerfen", danger = true) {
-                            scope.launch {
-                                runCatching { vm.api.clearIssues() }
-                                    .onSuccess {
-                                        issues = emptyList()
-                                        vm.refreshQuietly()
-                                    }
-                                    .onFailure { vm.say(vm.message(it), true) }
-                            }
-                        }
+                        SonorusButton("Alle verwerfen", danger = true) { clearing = true }
                     }
                 }
             }
@@ -157,7 +149,9 @@ fun NoticesScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                         scope.launch {
                             runCatching { vm.api.dismissIssue(issue.id) }
                                 .onSuccess {
-                                    issues = current.filterNot { it.id == issue.id }
+                                    // Not `current`: a second dismissal still in flight holds the list
+                                    // from before the first and would bring that notice back.
+                                    issues = (issues ?: current).filterNot { it.id == issue.id }
                                     vm.refreshQuietly()
                                 }
                                 .onFailure { vm.say(vm.message(it), true) }
@@ -168,16 +162,34 @@ fun NoticesScreen(vm: AppViewModel, onGo: (String) -> Unit) {
         }
     }
 
+    if (clearing) {
+        ConfirmDialog(
+            title = "Alle Mitteilungen verwerfen",
+            message = "Alle Mitteilungen aus CSV-Importen werden endgültig gelöscht.",
+            confirmLabel = "Alle verwerfen",
+            onDismiss = { clearing = false },
+            onConfirm = {
+                clearing = false
+                scope.launch {
+                    runCatching { vm.api.clearIssues() }
+                        .onSuccess {
+                            issues = emptyList()
+                            vm.refreshQuietly()
+                        }
+                        .onFailure { vm.say(vm.message(it), true) }
+                }
+            },
+        )
+    }
+
     dropping?.let { track ->
         ConfirmDialog(
             title = "Eintrag entfernen",
             // What it costs, exactly: the rating and the playlist places, never
             // the minutes - the row itself only goes when nothing was listening
             // to it. See the model note in the server's models/missing.js.
-            message = "Die Bewertung von \"${track.title}\" und seine Plätze in deinen " +
-                "Playlists werden gelöscht. Damit verschwindet der Song überall aus Sonorus. " +
-                "Was du von ihm gehört hast, bleibt in der Statistik. Das lässt sich nicht " +
-                "rückgängig machen.",
+            message = "Bewertung und Playlist-Plätze von „${track.title}“ werden endgültig gelöscht, " +
+                "die Statistik bleibt.",
             confirmLabel = "Entfernen",
             onDismiss = { dropping = null },
             onConfirm = {
