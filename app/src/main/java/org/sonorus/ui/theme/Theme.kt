@@ -32,15 +32,18 @@ val SonorusShapes = Shapes(
 )
 
 @Composable
+fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.DARK -> true
+    ThemeMode.LIGHT -> false
+    ThemeMode.AUTO -> isSystemInDarkTheme()
+}
+
+@Composable
 fun SonorusTheme(
     mode: ThemeMode = ThemeMode.DARK,
     content: @Composable () -> Unit,
 ) {
-    val dark = when (mode) {
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
-        ThemeMode.AUTO -> isSystemInDarkTheme()
-    }
+    val dark = mode.isDark()
     val colors = if (dark) SonorusDarkColors else SonorusLightColors
 
     // Material components should land in the same world as the hand-built ones,
