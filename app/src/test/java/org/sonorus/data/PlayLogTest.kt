@@ -174,4 +174,38 @@ class PlayLogTest {
 
         assertEquals("", sent.single().source)
     }
+
+    @Test
+    fun `a play still running stays on the phone until it is closed`() = runTest {
+        val offline = MutableStateFlow(true)
+        val sent = mutableListOf<Sent>()
+        val log = PlayLog(file, offline, { t, s, at, from -> sent += Sent(t, s, at, from) }, backgroundScope)
+        val id = log.record(trackId = 7, seconds = 1, open = true)
+        log.update(id, 40)
+
+        offline.value = false
+        testScheduler.runCurrent()
+        assertTrue("the open play is not cut off at what it had so far", sent.isEmpty())
+
+        log.update(id, 180)
+        log.close(id)
+        testScheduler.runCurrent()
+        assertEquals(listOf(7), sent.map { it.trackId })
+        assertEquals(180.0, sent[0].seconds, 0.0)
+        assertEquals(0, log.waiting.value)
+    }
+
+    @Test
+    fun `plays before the running one still go out`() = runTest {
+        val offline = MutableStateFlow(true)
+        val sent = mutableListOf<Sent>()
+        val log = PlayLog(file, offline, { t, s, at, from -> sent += Sent(t, s, at, from) }, backgroundScope)
+        log.record(trackId = 5, seconds = 60)
+        log.record(trackId = 7, seconds = 1, open = true)
+
+        offline.value = false
+        testScheduler.runCurrent()
+        assertEquals(listOf(5), sent.map { it.trackId })
+        assertEquals(1, log.waiting.value)
+    }
 }

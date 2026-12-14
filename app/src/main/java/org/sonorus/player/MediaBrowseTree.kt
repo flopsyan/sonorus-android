@@ -85,6 +85,15 @@ class MediaBrowseTree(private val library: Library) {
         return load(nodeId).also { remember(nodeId, it) }
     }
 
+    /**
+     * The list a tapped row was shown in: the cached one while it still holds the song, however
+     * old, because "Zufallsmix" loaded again is a different list.
+     */
+    suspend fun tracksFor(nodeId: String, trackId: Int): List<Track> {
+        lists[nodeId]?.tracks?.takeIf { list -> list.any { it.id == trackId } }?.let { return it }
+        return tracksOf(nodeId)
+    }
+
     /** What the voice assistant asked for, kept as a list like any other. */
     suspend fun search(query: String): List<MediaItem> {
         val tracks = library.search(query).tracks

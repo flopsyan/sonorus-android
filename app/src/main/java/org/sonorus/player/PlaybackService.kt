@@ -3,6 +3,8 @@ package org.sonorus.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
+import androidx.core.content.IntentCompat
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
@@ -58,11 +60,34 @@ private val REPEAT = SessionCommand("org.sonorus.REPEAT", Bundle.EMPTY)
  * straight to ExoPlayer they left it behind, and the app's Zurück then jumped forward.
  */
 @UnstableApi
-private class SessionPlayer(private val controller: PlayerController) : ForwardingPlayer(controller.exoPlayer) {
+private class SessionPlayer(
+    private val controller: PlayerController,
+    /** Writes the modes to the account after a controller outside the app changed them. */
+    private val modesChanged: () -> Unit,
+) : ForwardingPlayer(controller.exoPlayer) {
     override fun seekToPrevious() = controller.previous()
     override fun seekToPreviousMediaItem() = controller.previous(restartFirst = false)
     override fun seekToNext() = controller.next()
     override fun seekToNextMediaItem() = controller.next()
+
+    // A car or the Assistant would otherwise switch ExoPlayer's own shuffle, which the app keeps off.
+    // Only a change: setting shuffle again re-deals the queue.
+    override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
+        if (controller.state.value.shuffle == shuffleModeEnabled) return
+        controller.setShuffle(shuffleModeEnabled)
+        modesChanged()
+    }
+
+    override fun setRepeatMode(repeatMode: Int) {
+        controller.setRepeat(
+            when (repeatMode) {
+                Player.REPEAT_MODE_ALL -> "all"
+                Player.REPEAT_MODE_ONE -> "one"
+                else -> "off"
+            }
+        )
+        modesChanged()
+    }
 }
 
 @UnstableApi
@@ -85,7 +110,7 @@ class PlaybackService : MediaLibraryService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        mediaSession = MediaLibrarySession.Builder(this, SessionPlayer(app.player), LibraryCallback())
+        mediaSession = MediaLibrarySession.Builder(this, SessionPlayer(app.player, ::saveModes), LibraryCallback())
             .setSessionActivity(openApp)
             // Artwork has to come through the same OkHttp client as everything
             // else, and for the same reason the stream does: `/covers` needs the
@@ -160,11 +185,11 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun saveModes() {
         val s = app.player.state.value
-        val kept = app.library.store.snapshot.account?.prefs?.player ?: return
-        val value = Json.encodeToJsonElement(
-            PlayerPrefs.serializer(),
-            kept.copy(shuffle = s.shuffle, repeat = s.repeat),
-        )
+        val account = app.library.store.snapshot.account ?: return
+        val modes = account.prefs.player.copy(shuffle = s.shuffle, repeat = s.repeat)
+        // Onto the stored account as well, or an offline start puts the old mode back.
+        app.library.store.rememberAccount(account.copy(prefs = account.prefs.copy(player = modes)))
+        val value = Json.encodeToJsonElement(PlayerPrefs.serializer(), modes)
         scope.launch { runCatching { app.api.setPref("player", value) } }
     }
 
@@ -192,7 +217,10 @@ class PlaybackService : MediaLibraryService() {
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+        // playWhenReady stays true after the queue ended or failed, so the state is asked too.
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0 ||
+            player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE
+        ) {
             stopSelf()
         }
     }
@@ -222,6 +250,27 @@ class PlaybackService : MediaLibraryService() {
                         .build()
                 )
                 .build()
+
+        /**
+         * A headset's next and previous in spoken word go to the chapters. A single-file book has
+         * no next item, so media3 would refuse the key before it reached [SessionPlayer].
+         */
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: Intent,
+        ): Boolean {
+            val key = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+            if (key == null || app.player.state.value.current?.isSpoken != true) {
+                return super.onMediaButtonEvent(session, controllerInfo, intent)
+            }
+            when (key.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT -> if (key.action == KeyEvent.ACTION_DOWN) app.player.next()
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (key.action == KeyEvent.ACTION_DOWN) app.player.previous()
+                else -> return super.onMediaButtonEvent(session, controllerInfo, intent)
+            }
+            return true
+        }
 
         override fun onCustomCommand(
             session: MediaSession,
@@ -307,30 +356,45 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val unchanged = MediaSession.MediaItemsWithStartPosition(mediaItems, startIndex, startPositionMs)
             val picked = mediaItems.getOrNull(if (startIndex == C.INDEX_UNSET) 0 else startIndex)
-            val (parent, trackId) = picked?.mediaId?.let(MediaIds::parse)
-                ?: return Futures.immediateFuture(unchanged)
+            val leaf = picked?.mediaId?.let(MediaIds::parse)
+            val query = picked?.requestMetadata?.searchQuery
+            // The items a controller sends carry no URI, so handing them back would crash
+            // the player; a failed future makes media3 drop the request instead.
+            if (leaf == null && query == null) return Futures.immediateFailedFuture(UnsupportedOperationException())
 
             val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
             scope.launch {
                 val queued = runCatching {
-                    val list = tree.tracksOf(parent)
-                    val at = list.indexOfFirst { it.id == trackId }.coerceAtLeast(0)
-                    // The browse ids *are* the app's routes (`albums/7`), so
-                    // the node a song was tapped under is already the key the
-                    // screens compare against - put an album on in the car and
-                    // its page on the phone marks it as playing from there.
-                    app.player.adoptQueue(list, at, tree.label(parent), parent)
+                    if (leaf != null) {
+                        val (parent, trackId) = leaf
+                        val list = tree.tracksFor(parent, trackId)
+                        val at = list.indexOfFirst { it.id == trackId }
+                        // The browse ids *are* the app's routes (`albums/7`), so
+                        // the node a song was tapped under is already the key the
+                        // screens compare against - put an album on in the car and
+                        // its page on the phone marks it as playing from there.
+                        if (at >= 0) app.player.adoptQueue(list, at, tree.label(parent), parent)
+                        else app.player.adoptQueue(app.library.tracksByIds(listOf(trackId)).tracks)
+                    } else {
+                        // "Play music" with nothing named asks for something to be put on.
+                        val node = if (query.isNullOrBlank()) MediaIds.SHUFFLE
+                        else MediaIds.SEARCH.also { tree.search(query) }
+                        app.player.adoptQueue(tree.tracksOf(node), 0, tree.label(node), node)
+                    }
                 }.getOrNull()
-                future.set(
-                    if (queued == null || queued.tracks.isEmpty()) unchanged
-                    else MediaSession.MediaItemsWithStartPosition(
-                        app.player.mediaItems(queued.tracks),
-                        queued.startIndex,
-                        C.TIME_UNSET,
+                if (queued == null || queued.tracks.isEmpty()) {
+                    future.setException(UnsupportedOperationException())
+                } else {
+                    future.set(
+                        MediaSession.MediaItemsWithStartPosition(
+                            app.player.mediaItems(queued.tracks),
+                            queued.startIndex,
+                            // An episode opens where it was left, as on the phone.
+                            ((queued.tracks.getOrNull(queued.startIndex)?.resumeAt ?: 0.0) * 1000).toLong(),
+                        )
                     )
-                )
+                }
             }
             return future
         }
