@@ -11,7 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
 
-/** What the account picked. Dark is the default, *not* the system setting. */
+/** What was picked on this device. Dark is the default, *not* the system setting. */
 enum class ThemeMode { DARK, LIGHT, AUTO }
 
 val LocalSonorusColors = staticCompositionLocalOf { SonorusDarkColors }

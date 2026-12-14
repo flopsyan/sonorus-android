@@ -1401,6 +1401,7 @@ private fun StreamQualitySheet(vm: AppViewModel, track: Track, onDismiss: () -> 
                     "Gilt nur für diesen Song - der nächste läuft wieder klein."
             },
             confirmLabel = "Einmalig laden",
+            danger = false,
             onDismiss = { asking = false },
             onConfirm = {
                 asking = false

@@ -426,6 +426,13 @@ class AppViewModel : ViewModel() {
             countWaiting()
             settleDrafts()
             if (sent != null && sent.sent > 0) refreshQuietly()
+            // A flush cut short by a passing error is tried again while online, not at the next start.
+            if (sent?.stopped == true) launch {
+                val later = writeSync.retryStopped { !lib.offline.value } ?: return@launch
+                countWaiting()
+                settleDrafts()
+                if (later.sent > 0) refreshQuietly()
+            }
             if (sent != null && sent.dropped > 0) {
                 say(
                     "${Fmt.plural(sent.dropped, "Änderung", "Änderungen")} vom Server " +
@@ -1460,7 +1467,7 @@ class AppViewModel : ViewModel() {
         viewModelScope.launch {
             runCatching {
                 val created = api.createPlaylist(name, null)
-                val id = newestNamed(created.tree, name)
+                val id = created.playlist?.id ?: newestNamed(created.tree, name)
                 if (id != null) api.addToPlaylist(id, listOf(track.id))
                 created
             }.onSuccess {

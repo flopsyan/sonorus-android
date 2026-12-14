@@ -164,6 +164,7 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val theme by vm.theme.collectAsState()
     val offline by vm.offline.collectAsState()
+    val loginRejected by vm.loginRejected.collectAsState()
     val waiting by vm.waitingWrites.collectAsState()
     val downloads by vm.downloads.state.collectAsState()
     var scan by remember { mutableStateOf<ScanState?>(null) }
@@ -203,7 +204,11 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     }
 
     // While a scan runs the state is polled, the same 600 ms the web app uses.
+    var scanned by remember { mutableStateOf(false) }
     LaunchedEffect(scan?.running) {
+        // A finished scan changes the counts everywhere, as on the web.
+        if (scan?.running != true && scanned) vm.refreshQuietly()
+        scanned = scan?.running == true
         while (scan?.running == true) {
             delay(600)
             runCatching { vm.api.scanState() }.onSuccess {
@@ -215,7 +220,7 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Panel("Downloads") {
-            Readout("Songs auf dem Gerät", Fmt.number(downloads.done.size))
+            Readout("Titel auf dem Gerät", Fmt.number(downloads.done.size))
             // Books are downloaded by a downloader of their own, and they are the
             // largest single files on the phone - leaving them out of "Belegt"
             // made the number wrong by megabytes.
@@ -372,7 +377,8 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                 }
                 LinkRow("Profil", "Name, Avatar und Passwort") { onGo(Routes.PROFILE) }
             }
-            if (!offline) SonorusButton("Abmelden", danger = true) { vm.logout() }
+            // A refused password is also the way out of an offline that is really a login.
+            if (!offline || loginRejected) SonorusButton("Abmelden", danger = true) { vm.logout() }
             // Nobody is logged in and the phone is on its downloads alone. The
             // way out has to be here, or the offline switch is the only one.
             if (vm.downloadsOnly) SonorusButton("Anmelden", primary = true) { vm.signIn() }

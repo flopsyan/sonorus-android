@@ -319,7 +319,9 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                         // chapter, which is the only thing that moves while a
                         // book plays - the file never changes.
                         val chapterIndex by vm.player.chapterAt.collectAsState()
-                        val chapter = remember(chapterIndex) { vm.player.currentChapter() }
+                        // The list too: book B can start on the same index as book A.
+                        val chapterList by vm.player.chapters.collectAsState()
+                        val chapter = remember(chapterIndex, chapterList) { vm.player.currentChapter() }
                         if (shown != null) {
                             PlayerBar(
                                 track = shown,
