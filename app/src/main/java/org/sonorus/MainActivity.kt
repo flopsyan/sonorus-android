@@ -2,6 +2,7 @@ package org.sonorus
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -23,7 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.withStarted
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -41,6 +44,9 @@ import org.sonorus.ui.screens.MapsMode
 import org.sonorus.ui.screens.isCompactWindow
 import org.sonorus.ui.theme.SonorusTheme
 import org.sonorus.ui.theme.isDark
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 // The scrims `enableEdgeToEdge()` uses by default.
 private val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
@@ -60,8 +66,17 @@ class MainActivity : ComponentActivity() {
 
         // Without this the media notification simply does not appear on
         // Android 13 and up - the service still runs, but nothing is drawn.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // Asked when there is something to show, not in front of the login form.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            val app = SonorusApp.instance
+            lifecycleScope.launch {
+                combine(app.player.state, app.downloads.state, app.videoDownloads.state) { player, songs, videos ->
+                    player.playing || songs.busy || videos.busy
+                }.first { it }
+                withStarted { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
         }
 
         // Binding a controller is what starts the MediaSessionService, which is
