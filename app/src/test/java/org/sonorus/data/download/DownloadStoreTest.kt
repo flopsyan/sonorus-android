@@ -261,6 +261,18 @@ class DownloadStoreTest {
         assertTrue(store.snapshot.playlists.isEmpty())
     }
 
+    @Test
+    fun `removing a song costs no other collection its standing order`() {
+        store.put(store(1))
+        // Asked for and still in the queue, and a list made offline that is empty so far.
+        store.rememberCollection(OfflineCollection(id = 5, name = "Abends", trackIds = listOf(7, 8)))
+        store.rememberCollection(OfflineCollection(id = -1, name = "Neu"))
+
+        store.remove(1)
+
+        assertEquals(setOf("playlist:5", "playlist:-1"), store.snapshot.playlists.map { it.key }.toSet())
+    }
+
     // --- Who still wants a song, and who deleted one on purpose ---------------
 
     @Test

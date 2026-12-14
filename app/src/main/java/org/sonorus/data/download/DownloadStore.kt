@@ -550,7 +550,8 @@ class DownloadStore(
         s.copy(
             tracks = kept,
             manual = s.manual.filterNot { it == trackId },
-            playlists = s.playlists.filter { c -> c.trackIds.any { it in have } },
+            // Only a collection this song was in: one still queued, or made offline and empty, stays.
+            playlists = s.playlists.filter { c -> trackId !in c.trackIds || c.trackIds.any { it in have } },
         )
     }
 
