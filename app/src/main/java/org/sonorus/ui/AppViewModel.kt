@@ -1,6 +1,8 @@
 package org.sonorus.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -1463,6 +1465,12 @@ class AppViewModel : ViewModel() {
         }
     }
 
+    /** Counts renames from the drawer and the sheet, so an open playlist page reloads under its new name. */
+    var playlistsRenamed by mutableIntStateOf(0)
+
+    /** Deleted in this run, so the shell can close the page of one that is open. */
+    val deletedPlaylists = mutableStateListOf<Int>()
+
     fun renamePlaylist(id: Int, name: String, then: () -> Unit = {}) {
         if (lib.offline.value) {
             pending.renamePlaylist(id, name)
@@ -1496,7 +1504,8 @@ class AppViewModel : ViewModel() {
     fun pinPlaylist(id: Int, pinned: Boolean, then: () -> Unit = {}) =
         withTree(then) { api.pinPlaylist(id, pinned) }
 
-    fun deletePlaylist(id: Int, then: () -> Unit = {}) {
+    fun deletePlaylist(id: Int, after: () -> Unit = {}) {
+        val then = { deletedPlaylists.add(id); after() }
         if (lib.offline.value) {
             pending.deletePlaylist(id)
             // The songs stay on the phone unless nothing else wants them - the

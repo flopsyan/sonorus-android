@@ -192,9 +192,18 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
     val route = entry?.destination?.route
 
     // Cleared on the way to the next page, or a list would wear the title of the
-    // album it was opened from until something else set one.
+    // album it was opened from until something else set one. Kept per page, because
+    // back onto a scrolled page does not draw its head and so does not set it again.
     val screenTitle = remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(route) { screenTitle.value = null }
+    val titles = remember { mutableMapOf<String, String?>() }
+    val entryId = entry?.id
+    LaunchedEffect(entryId) { screenTitle.value = entryId?.let { titles[it] } }
+    LaunchedEffect(screenTitle.value) { entryId?.let { titles[it] = screenTitle.value } }
+
+    // A playlist deleted from the drawer or the sheet takes its open page with it.
+    LaunchedEffect(vm.deletedPlaylists.size, entryId) {
+        if (route == Routes.PLAYLIST && entry?.arguments?.getInt("id") in vm.deletedPlaylists) nav.popBackStack()
+    }
 
     // A book gets the screen to itself. The furniture of a music app around a
     // page of prose is the one thing a reading view must not have, and the
@@ -256,7 +265,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                             // the page: beside its name.
                             SonorusMark(scale = 0.5f)
                             Text(
-                                screenTitle.value ?: titleFor(route, data),
+                                screenTitle.value ?: titleFor(route, entry?.arguments?.getString("base"), data),
                                 style = MaterialTheme.typography.titleLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -527,7 +536,7 @@ private fun ToastSnackbar(data: SnackbarData) {
     )
 }
 
-private fun titleFor(route: String?, data: Bootstrap): String = when (route) {
+private fun titleFor(route: String?, base: String?, data: Bootstrap): String = when (route) {
     Routes.TRACKS -> "Alle Songs"
     Routes.ARTISTS -> "Interpreten"
     Routes.ALBUMS -> "Alben"
@@ -540,6 +549,9 @@ private fun titleFor(route: String?, data: Bootstrap): String = when (route) {
     Routes.SETTINGS -> "Einstellungen"
     Routes.STATS, Routes.STATS_ITEM -> "Statistik"
     Routes.PROFILE -> "Profil"
+    Routes.NOTICES -> "Mitteilungen"
+    Routes.ACCOUNTS -> "Konten"
+    Routes.SPOKEN -> if (base == "audiodramas") "Hörspiele" else "Hörbücher"
     else -> data.siteName
 }
 
@@ -865,7 +877,7 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
             label = "Name",
             initial = p.name,
             onDismiss = { renaming = null },
-            onConfirm = { name -> renaming = null; vm.renamePlaylist(p.id, name) },
+            onConfirm = { name -> renaming = null; vm.renamePlaylist(p.id, name) { vm.playlistsRenamed++ } },
         )
     }
     deleting?.let { p ->
