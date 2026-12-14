@@ -69,6 +69,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -174,6 +175,8 @@ fun WatchScreen(vm: AppViewModel, id: Int, fromStart: Boolean, onBack: () -> Uni
     }
     BackHandler(onBack = onBack)
     LaunchedEffect(Unit) { vm.player.pause() }
+    // "Von vorne" counts once: the route keeps `t=0`, and a rebuilt activity carries on.
+    var restarted by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         val result = info
@@ -184,7 +187,7 @@ fun WatchScreen(vm: AppViewModel, id: Int, fromStart: Boolean, onBack: () -> Uni
                 Spacer(Modifier.height(12.dp))
                 Text("Zurück", color = SonorusTheme.colors.accent, modifier = Modifier.clickable(onClick = onBack).padding(8.dp))
             }
-            else -> VideoPlayer(vm, result.getOrThrow(), fromStart, onBack, onNext)
+            else -> VideoPlayer(vm, result.getOrThrow(), fromStart && !restarted, { restarted = true }, onBack, onNext)
         }
     }
 }
@@ -592,7 +595,14 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
 
 @UnstableApi
 @Composable
-private fun VideoPlayer(vm: AppViewModel, info: PlayerInfo, fromStart: Boolean, onBack: () -> Unit, onNext: (Int) -> Unit) {
+private fun VideoPlayer(
+    vm: AppViewModel,
+    info: PlayerInfo,
+    fromStart: Boolean,
+    onStarted: () -> Unit,
+    onBack: () -> Unit,
+    onNext: (Int) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val session = remember(info.id) { VideoSession(context, vm, info, scope) }
@@ -614,6 +624,7 @@ private fun VideoPlayer(vm: AppViewModel, info: PlayerInfo, fromStart: Boolean, 
     DisposableEffect(session) {
         val start = if (fromStart) 0.0 else info.progress.position
         session.load(start)
+        onStarted()
         session.pickSubtitle(session.defaultSubtitle(), remember = false)
         onDispose { session.release() }
     }
