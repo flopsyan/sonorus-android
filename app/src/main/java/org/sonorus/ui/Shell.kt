@@ -73,8 +73,12 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -95,6 +99,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
@@ -178,7 +183,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
 
     LaunchedEffect(toast) {
         toast?.let {
-            snackbar.showSnackbar(it.text)
+            snackbar.showSnackbar(ToastVisuals(it.text, it.isError))
             vm.clearToast()
         }
     }
@@ -236,7 +241,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
             containerColor = colors.bg,
             // The default keeps the camera cutout free, which left a grey strip beside the film.
             contentWindowInsets = if (watching) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackbar) { ToastSnackbar(it) } },
             topBar = {
                 if (!reading && !watching) TopAppBar(
                     title = {
@@ -431,6 +436,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
             title = "Schon in der Playlist",
             message = "Der Song ist schon in \"${d.playlistName}\".",
             confirmLabel = "Nochmal hinzufügen",
+            danger = false,
             onDismiss = { vm.cancelAddAgain() },
             onConfirm = { vm.addAgain() },
         )
@@ -483,11 +489,31 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                 Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars),
-            )
+            ) { ToastSnackbar(it) }
         }
     }
     }
     }
+}
+
+private class ToastVisuals(override val message: String, val isError: Boolean) : SnackbarVisuals {
+    override val actionLabel: String? = null
+    override val withDismissAction = false
+    override val duration = SnackbarDuration.Short
+}
+
+/** The web's toast: surface-3, and danger-soft with danger ink for an error. */
+@Composable
+private fun ToastSnackbar(data: SnackbarData) {
+    val colors = SonorusTheme.colors
+    val error = (data.visuals as? ToastVisuals)?.isError == true
+    Snackbar(
+        snackbarData = data,
+        shape = RoundedCornerShape(12.dp),
+        // Composited, because the soft tone is translucent and the page would show through.
+        containerColor = if (error) colors.dangerSoft.compositeOver(colors.surface3) else colors.surface3,
+        contentColor = if (error) colors.danger else colors.text,
+    )
 }
 
 private fun titleFor(route: String?, data: Bootstrap): String = when (route) {
