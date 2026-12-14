@@ -15,6 +15,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import org.sonorus.data.ApiException
 import org.sonorus.data.Library
 import org.sonorus.data.PlayLog
 import org.sonorus.data.playbackMessage
@@ -202,6 +203,9 @@ class PlayerController(
 
     /** The handle of a play written to [PlayLog] because the phone was offline. */
     private var pendingPlay: Long? = null
+
+    /** Counts plays, so an answer to [SonorusApi.startPlay] can tell it came too late. */
+    private var playGen = 0
 
     // --- Spoken word ----------------------------------------------------------
     // Where the listener is in an episode or a book part, and which chapter of a
@@ -424,13 +428,22 @@ class PlayerController(
             // moment it happened, because the server would otherwise stamp it
             // on arrival and file a fortnight of holiday under one day.
             if (library.offline.value) {
-                pendingPlay = playLog.record(id, reported, source)
+                pendingPlay = playLog.record(id, reported, source, open = true)
             } else {
+                val gen = playGen
                 scope.launch {
                     runCatching { api.startPlay(id, seconds, source = source) }
                         .onSuccess {
-                            playId = it.playId
+                            // A play id arriving after the song changed belongs to no running play.
+                            if (gen == playGen) playId = it.playId
                             if (seconds >= mark) onPlayCounted?.invoke()
+                        }
+                        .onFailure {
+                            // Lost on the way: written down instead, like an offline play. A refusal
+                            // from the server itself would only be refused again.
+                            if (it is ApiException && !it.code.startsWith("http_5")) return@onFailure
+                            val handle = playLog.record(id, seconds.roundToInt(), source, open = gen == playGen)
+                            if (gen == playGen) pendingPlay = handle
                         }
                 }
             }
@@ -468,6 +481,8 @@ class PlayerController(
      */
     private fun resetListening() {
         reportListening()
+        pendingPlay?.let(playLog::close)
+        playGen += 1
         playWritten = false
         playId = null
         pendingPlay = null

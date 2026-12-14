@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -39,10 +41,10 @@ import java.time.Instant
  */
 class PlayLog(
     private val file: File,
-    offline: StateFlow<Boolean>,
+    private val offline: StateFlow<Boolean>,
     /** Hands one play to the server. Throws when it did not get there. */
     private val send: suspend (trackId: Int, seconds: Double, playedAt: String, source: String) -> Unit,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
 ) {
 
     @Serializable
@@ -64,6 +66,12 @@ class PlayLog(
     private var entries: List<Pending> = emptyList()
     private var nextId = 1L
 
+    /** The play still being heard: sent once it is [close]d, or its later seconds would be lost. */
+    private var open: Long? = null
+
+    /** One flush at a time, or two could send the same entry. */
+    private val sending = Mutex()
+
     private val _waiting = MutableStateFlow(0)
 
     /** How many plays are still waiting to be sent. Zero is the ordinary state. */
@@ -84,8 +92,9 @@ class PlayLog(
      * Writes down a play that has just passed the threshold, and returns the
      * handle [update] needs. Called instead of `POST /api/plays`, never as well.
      */
-    fun record(trackId: Int, seconds: Int, source: String = ""): Long = synchronized(lock) {
+    fun record(trackId: Int, seconds: Int, source: String = "", open: Boolean = false): Long = synchronized(lock) {
         val entry = Pending(nextId++, trackId, seconds.coerceAtLeast(0), Instant.now().toString(), source)
+        if (open) this.open = entry.id
         // A bound rather than an unbounded file: something has to give if the
         // phone is offline for months, and the oldest play is the one worth
         // least. Reaching this at all would take some 40 days of continuous
@@ -108,6 +117,12 @@ class PlayLog(
         save()
     }
 
+    /** The play [id] is over; it goes out now if the server is there. */
+    fun close(id: Long) {
+        synchronized(lock) { if (open == id) open = null else return }
+        if (!offline.value) scope.launch { flush() }
+    }
+
     /**
      * Sends what is waiting, oldest first, and drops each one as the server
      * takes it.
@@ -118,9 +133,9 @@ class PlayLog(
      * against a connection that is not there. Whatever is left is tried again
      * the next time the app comes online.
      */
-    suspend fun flush() {
+    suspend fun flush() = sending.withLock {
         while (true) {
-            val next = synchronized(lock) { entries.firstOrNull() } ?: return
+            val next = synchronized(lock) { entries.firstOrNull { it.id != open } } ?: return@withLock
             // No dispatcher hop of its own: `send` is a suspend function and the
             // one behind it already moves to IO (`SonorusApi.call`). Hopping
             // twice only takes the work off whatever scheduler is driving it.
@@ -130,7 +145,7 @@ class PlayLog(
             // Dropping it is the only thing that keeps the queue from jamming
             // behind one dead row forever.
             val gone = (sent.exceptionOrNull() as? ApiException)?.code == "not_found"
-            if (sent.isFailure && !gone) return
+            if (sent.isFailure && !gone) return@withLock
             synchronized(lock) {
                 entries = entries.filterNot { it.id == next.id }
                 save()
