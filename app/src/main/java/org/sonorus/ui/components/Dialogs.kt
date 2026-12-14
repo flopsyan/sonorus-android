@@ -60,6 +60,8 @@ fun SonorusDialog(
      */
     dismissLabel: String = "Abbrechen",
     confirmEnabled: Boolean = true,
+    /** The confirm button in the danger style, for an action that removes something. */
+    confirmDanger: Boolean = false,
     onConfirm: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -74,7 +76,8 @@ fun SonorusDialog(
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge, color = colors.text)
             Spacer(Modifier.size(14.dp))
-            content()
+            // A short window (landscape, split screen) squeezes the content, never the buttons.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
             if (onConfirm != null || confirmLabel != null) {
                 Spacer(Modifier.size(18.dp))
                 Row(
@@ -85,7 +88,8 @@ fun SonorusDialog(
                     if (onConfirm != null && confirmLabel != null) {
                         SonorusButton(
                             confirmLabel,
-                            primary = true,
+                            primary = !confirmDanger,
+                            danger = confirmDanger,
                             enabled = confirmEnabled,
                             onClick = onConfirm,
                         )
@@ -157,11 +161,20 @@ fun ConfirmDialog(
     message: String,
     confirmLabel: String = "Löschen",
     dismissLabel: String = "Abbrechen",
+    /** Off only where confirming removes nothing. */
+    danger: Boolean = true,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
     val colors = SonorusTheme.colors
-    SonorusDialog(title, onDismiss, confirmLabel, dismissLabel = dismissLabel, onConfirm = onConfirm) {
+    SonorusDialog(
+        title,
+        onDismiss,
+        confirmLabel,
+        dismissLabel = dismissLabel,
+        confirmDanger = danger,
+        onConfirm = onConfirm,
+    ) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.textDim)
     }
 }

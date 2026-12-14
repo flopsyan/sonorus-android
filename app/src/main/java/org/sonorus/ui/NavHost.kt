@@ -79,7 +79,13 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs() =
 @UnstableApi
 @Composable
 fun SonorusNavHost(vm: AppViewModel, nav: NavHostController) {
-    val go: (String) -> Unit = { nav.navigate(it) { launchSingleTop = true } }
+    val go: (String) -> Unit = { target ->
+        nav.navigate(target) {
+            launchSingleTop = true
+            // Start is the root: going there returns to it instead of stacking a second one.
+            if (target == Routes.HOME) popUpTo(Routes.HOME)
+        }
+    }
 
     // Without these the default applies, and the default is a 700 ms cross-fade
     // on *every* page change - which is most of what made the app feel heavy.

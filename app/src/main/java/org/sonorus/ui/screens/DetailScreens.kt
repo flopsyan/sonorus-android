@@ -546,7 +546,7 @@ fun AlbumScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
                     onPlay = { vm.playCollection(tracks, source, key, shuffle.value) },
                     shuffle = shuffle.value,
                     onToggleShuffle = { shuffle.value = !shuffle.value },
-                    onEdit = { editing = true },
+                    onEdit = { vm.whenOnline { editing = true } },
                     extra = { FavoriteButton(vm, "albums", album.id, album.favorite) },
                     // Kept in step with the server: a song that appears on the
                     // record after a scan is fetched, one that goes is let go.
@@ -612,7 +612,7 @@ fun ArtistScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
                         onPlay = { vm.playCollection(tracks, artist.name, key, shuffle.value) },
                         shuffle = shuffle.value,
                         onToggleShuffle = { shuffle.value = !shuffle.value },
-                        onEdit = { editing = true },
+                        onEdit = { vm.whenOnline { editing = true } },
                         extra = { FavoriteButton(vm, "artists", artist.id, artist.favorite) },
                         // Kept in step like an album: a song that appears under
                         // this artist after a scan is fetched, one that goes is
@@ -687,6 +687,7 @@ fun ArtistSinglesScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
 
     LoadBox(load, skeleton = { DetailSkeleton(round = true) }) { data ->
         val singles = data.artist.singles
+        val source = "${data.artist.name}: Singles"
         TrackList(
             tracks = singles,
             currentTrackId = player.current?.id,
@@ -694,7 +695,7 @@ fun ArtistSinglesScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
             actions = trackActions(
                 vm = vm,
                 tracks = singles,
-                source = "${data.artist.name}: Singles",
+                source = source,
                 sourceKey = key,
                 onGo = onGo,
                 shuffle = shuffle.value,
@@ -707,7 +708,7 @@ fun ArtistSinglesScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
                     artist = data.artist.name,
                     meta = Fmt.plural(singles.size, "Song", "Songs"),
                     coverUrls = albumCovers(singles).mapNotNull { vm.coverUrl(it) },
-                    onPlay = { vm.playCollection(singles, "Singles", key, shuffle.value) },
+                    onPlay = { vm.playCollection(singles, source, key, shuffle.value) },
                     shuffle = shuffle.value,
                     onToggleShuffle = { shuffle.value = !shuffle.value },
                     download = { CollectionDownload(vm, singles) },
@@ -738,14 +739,15 @@ fun ArtistStarsScreen(vm: AppViewModel, id: Int, values: List<Int>, onGo: (Strin
             .plus(values)
             .distinct()
             .sortedDescending()
+        val label = values.sortedDescending().joinToString(", ") { starLabel(it) }
+        val source = "${data.artist.name}: $label"
         TrackList(
             tracks = filtered,
             currentTrackId = player.current?.id,
             currentFromHere = player.sourceKey == key,
-            actions = trackActions(vm, filtered, data.artist.name, key, onGo, shuffle = shuffle.value),
+            actions = trackActions(vm, filtered, source, key, onGo, shuffle = shuffle.value),
             showAlbum = true,
             header = {
-                val label = values.sortedDescending().joinToString(", ") { starLabel(it) }
                 Column {
                     DetailHead(
                         title = label,
@@ -755,7 +757,7 @@ fun ArtistStarsScreen(vm: AppViewModel, id: Int, values: List<Int>, onGo: (Strin
                             Fmt.durationLong(filtered.sumOf { it.duration }),
                         ).joinToString(" · "),
                         coverUrls = albumCovers(filtered).mapNotNull { vm.coverUrl(it) },
-                        onPlay = { vm.playCollection(filtered, label, key, shuffle.value) },
+                        onPlay = { vm.playCollection(filtered, source, key, shuffle.value) },
                         shuffle = shuffle.value,
                         onToggleShuffle = { shuffle.value = !shuffle.value },
                         download = { CollectionDownload(vm, filtered) },
@@ -776,7 +778,7 @@ fun ArtistStarsScreen(vm: AppViewModel, id: Int, values: List<Int>, onGo: (Strin
 @UnstableApi
 @Composable
 fun PlaylistScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
-    val load = rememberLoad("playlist", id) { vm.lib.playlist(id) }
+    val load = rememberLoad("playlist", id, vm.playlistsRenamed) { vm.lib.playlist(id) }
     val player by vm.player.state.collectAsState()
     val key = Routes.playlist(id)
     val shuffle = rememberShuffle(ShuffleDefault.PLAYLIST)
@@ -796,7 +798,8 @@ fun PlaylistScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
                 source = data.playlist.name,
                 sourceKey = key,
                 onGo = onGo,
-                onRemove = { track -> vm.removeFromPlaylist(id, track) { load.reload() } },
+                // A dynamic list is made of its filters; offline it shows here, and a removal would never land.
+                onRemove = if (data.playlist.dynamic) null else { track -> vm.removeFromPlaylist(id, track) { load.reload() } },
                 shuffle = shuffle.value,
             ),
             showAlbum = true,

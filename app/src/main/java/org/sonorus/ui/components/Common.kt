@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
@@ -288,6 +289,8 @@ fun Chip(
     )
     Row(
         modifier
+            // Layout to 48 dp, the pill stays as drawn.
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(999.dp))
             .background(fill)
             .border(width = 1.dp, color = edge, shape = RoundedCornerShape(999.dp))
@@ -372,6 +375,7 @@ fun SonorusButton(
     }
     Box(
         modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
             .background(background)
             .then(if (primary || danger) Modifier else Modifier.border(1.dp, colors.line, RoundedCornerShape(8.dp)))

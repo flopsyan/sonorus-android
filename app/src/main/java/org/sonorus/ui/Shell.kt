@@ -73,8 +73,12 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -93,8 +97,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
@@ -158,6 +165,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
     val playerState by vm.player.state.collectAsState()
     val toast by vm.toast.collectAsState()
     val offline by vm.offline.collectAsState()
+    val loginRejected by vm.loginRejected.collectAsState()
     // Saveable, so the player is still open after Android rebuilt the activity in the
     // background, and after the split-screen strip took the shell's place for a while.
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -177,7 +185,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
 
     LaunchedEffect(toast) {
         toast?.let {
-            snackbar.showSnackbar(it.text)
+            snackbar.showSnackbar(ToastVisuals(it.text, it.isError))
             vm.clearToast()
         }
     }
@@ -186,9 +194,18 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
     val route = entry?.destination?.route
 
     // Cleared on the way to the next page, or a list would wear the title of the
-    // album it was opened from until something else set one.
+    // album it was opened from until something else set one. Kept per page, because
+    // back onto a scrolled page does not draw its head and so does not set it again.
     val screenTitle = remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(route) { screenTitle.value = null }
+    val titles = remember { mutableMapOf<String, String?>() }
+    val entryId = entry?.id
+    LaunchedEffect(entryId) { screenTitle.value = entryId?.let { titles[it] } }
+    LaunchedEffect(screenTitle.value) { entryId?.let { titles[it] = screenTitle.value } }
+
+    // A playlist deleted from the drawer or the sheet takes its open page with it.
+    LaunchedEffect(vm.deletedPlaylists.size, entryId) {
+        if (route == Routes.PLAYLIST && entry?.arguments?.getInt("id") in vm.deletedPlaylists) nav.popBackStack()
+    }
 
     // A book gets the screen to itself. The furniture of a music app around a
     // page of prose is the one thing a reading view must not have, and the
@@ -216,18 +233,30 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
         // belong to both, and in a reading view it belongs to the page.
         gesturesEnabled = !reading && !watching,
         drawerContent = {
+            // With the state, the sheet handles system back itself and closes.
             ModalDrawerSheet(
+                drawerState = drawer,
                 drawerContainerColor = colors.surface,
                 drawerContentColor = colors.text,
             ) {
-                Sidebar(
-                    vm = vm,
-                    data = data,
-                    onGo = { target ->
-                        scope.launch { drawer.close() }
-                        nav.navigate(target) { launchSingleTop = true }
-                    },
-                )
+                Box(Modifier.fillMaxSize()) {
+                    Sidebar(
+                        vm = vm,
+                        data = data,
+                        onGo = { target ->
+                            scope.launch { drawer.close() }
+                            nav.navigate(target) {
+                                launchSingleTop = true
+                                if (target == Routes.HOME) popUpTo(Routes.HOME)
+                            }
+                        },
+                    )
+                    // The drawer covers the scaffold's host, and its playlist actions answer here.
+                    SnackbarHost(
+                        snackbar,
+                        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars),
+                    ) { ToastSnackbar(it) }
+                }
             }
         },
     ) {
@@ -235,7 +264,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
             containerColor = colors.bg,
             // The default keeps the camera cutout free, which left a grey strip beside the film.
             contentWindowInsets = if (watching) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackbar) { ToastSnackbar(it) } },
             topBar = {
                 if (!reading && !watching) TopAppBar(
                     title = {
@@ -248,7 +277,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                             // the page: beside its name.
                             SonorusMark(scale = 0.5f)
                             Text(
-                                screenTitle.value ?: titleFor(route, data),
+                                screenTitle.value ?: titleFor(route, entry?.arguments?.getString("base"), data),
                                 style = MaterialTheme.typography.titleLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -334,14 +363,26 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                 // appearing, because the page under it has to move down for it
                 // and a page that jumps is what reads as the bug.
                 AnimatedVisibility(
-                    visible = offline && !watching,
+                    visible = (offline || loginRejected) && !watching,
                     enter = expandVertically(Motion.travel()) + fadeIn(Motion.entering()),
                     exit = shrinkVertically(Motion.travel()) + fadeOut(Motion.quick()),
                 ) {
-                    OfflineBanner { nav.navigate(Routes.DOWNLOADS) { launchSingleTop = true } }
+                    OfflineBanner(loginRejected) {
+                        if (loginRejected) vm.signIn()
+                        else nav.navigate(Routes.DOWNLOADS) { launchSingleTop = true }
+                    }
                 }
                 SonorusNavHost(vm, nav)
             }
+        }
+    }
+
+    // The two sheets stand in for tabs, so what they open replaces the stack the way a tab does.
+    // Without restoreState: these routes carry an id, and a restore would bring back the last one.
+    val goFromSheet: (String) -> Unit = { target ->
+        nav.navigate(target) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
         }
     }
 
@@ -351,16 +392,20 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.surface,
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp)
-            ) {
-                PlaylistLibrary(vm, data) { target ->
-                    listsOpen = false
-                    nav.navigate(target) { launchSingleTop = true }
+            Box {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 24.dp)
+                ) {
+                    PlaylistLibrary(vm, data) { target ->
+                        listsOpen = false
+                        goFromSheet(target)
+                    }
                 }
+                // The sheet is a window of its own over the scaffold's host.
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)) { ToastSnackbar(it) }
             }
         }
     }
@@ -376,7 +421,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
         ) {
             val goSpoken: (String) -> Unit = { target ->
                 spokenOpen = false
-                nav.navigate(target) { launchSingleTop = true }
+                goFromSheet(target)
             }
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                 SidebarLabel("Gesprochenes")
@@ -427,6 +472,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
             title = "Schon in der Playlist",
             message = "Der Song ist schon in \"${d.playlistName}\".",
             confirmLabel = "Nochmal hinzufügen",
+            danger = false,
             onDismiss = { vm.cancelAddAgain() },
             onConfirm = { vm.addAgain() },
         )
@@ -438,7 +484,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
             vm = vm,
             track = track,
             onDismiss = { vm.closeSingleEditor() },
-            onSaved = { vm.refreshQuietly() },
+            onSaved = { vm.singleSaved(it) },
         )
     }
 
@@ -479,14 +525,34 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                 Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars),
-            )
+            ) { ToastSnackbar(it) }
         }
     }
     }
     }
 }
 
-private fun titleFor(route: String?, data: Bootstrap): String = when (route) {
+private class ToastVisuals(override val message: String, val isError: Boolean) : SnackbarVisuals {
+    override val actionLabel: String? = null
+    override val withDismissAction = false
+    override val duration = SnackbarDuration.Short
+}
+
+/** The web's toast: surface-3, and danger-soft with danger ink for an error. */
+@Composable
+private fun ToastSnackbar(data: SnackbarData) {
+    val colors = SonorusTheme.colors
+    val error = (data.visuals as? ToastVisuals)?.isError == true
+    Snackbar(
+        snackbarData = data,
+        shape = RoundedCornerShape(12.dp),
+        // Composited, because the soft tone is translucent and the page would show through.
+        containerColor = if (error) colors.dangerSoft.compositeOver(colors.surface3) else colors.surface3,
+        contentColor = if (error) colors.danger else colors.text,
+    )
+}
+
+private fun titleFor(route: String?, base: String?, data: Bootstrap): String = when (route) {
     Routes.TRACKS -> "Alle Songs"
     Routes.ARTISTS -> "Interpreten"
     Routes.ALBUMS -> "Alben"
@@ -499,6 +565,9 @@ private fun titleFor(route: String?, data: Bootstrap): String = when (route) {
     Routes.SETTINGS -> "Einstellungen"
     Routes.STATS, Routes.STATS_ITEM -> "Statistik"
     Routes.PROFILE -> "Profil"
+    Routes.NOTICES -> "Mitteilungen"
+    Routes.ACCOUNTS -> "Konten"
+    Routes.SPOKEN -> if (base == "audiodramas") "Hörspiele" else "Hörbücher"
     else -> data.siteName
 }
 
@@ -567,7 +636,7 @@ private fun BottomTabs(
  * be done about it.
  */
 @Composable
-private fun OfflineBanner(onClick: () -> Unit) {
+private fun OfflineBanner(loginRejected: Boolean, onClick: () -> Unit) {
     val colors = SonorusTheme.colors
     Row(
         Modifier
@@ -580,7 +649,9 @@ private fun OfflineBanner(onClick: () -> Unit) {
     ) {
         Icon(Icons.Filled.CloudOff, null, tint = colors.accent, modifier = Modifier.size(16.dp))
         Text(
-            "Offline - du hörst deine Downloads",
+            // A rejected password is the one cause the user has to act on, and the tap does it.
+            if (loginRejected) "Anmeldung abgelehnt - tippe, um dich neu anzumelden"
+            else "Offline - du hörst deine Downloads",
             style = MaterialTheme.typography.bodySmall,
             color = colors.accent,
         )
@@ -750,13 +821,19 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
         ) {
             RackLabelText("Playlists")
             Row {
-                IconButton(onClick = { if (vm.lib.offline.value) newList = true else choosingKind = true }, modifier = Modifier.size(32.dp)) {
+                IconButton(
+                    onClick = { if (vm.lib.offline.value) newList = true else choosingKind = true },
+                    modifier = Modifier.minimumInteractiveComponentSize().size(32.dp),
+                ) {
                     Icon(
                         Icons.Filled.PlaylistAdd, "Neue Playlist",
                         tint = colors.textDim, modifier = Modifier.size(18.dp),
                     )
                 }
-                IconButton(onClick = { newFolder = true }, modifier = Modifier.size(32.dp)) {
+                IconButton(
+                    onClick = { newFolder = true },
+                    modifier = Modifier.minimumInteractiveComponentSize().size(32.dp),
+                ) {
                     Icon(
                         Icons.Filled.CreateNewFolder, "Neuer Ordner",
                         tint = colors.textDim, modifier = Modifier.size(18.dp),
@@ -781,7 +858,7 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
                 RackLabelText(folder.name)
                 IconButton(
                     onClick = { deletingFolder = folder.id to folder.name },
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize().size(26.dp),
                 ) {
                     Icon(
                         Icons.Filled.Close, "Ordner löschen",
@@ -798,7 +875,7 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
         }
         if (data.playlists.folders.isEmpty() && data.playlists.loose.isEmpty()) {
             Text(
-                "Noch keine Playlist. Lang auf eine tippen öffnet ihr Menü.",
+                "Noch keine Playlist.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textFaint,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -822,7 +899,7 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
             label = "Name",
             initial = p.name,
             onDismiss = { renaming = null },
-            onConfirm = { name -> renaming = null; vm.renamePlaylist(p.id, name) },
+            onConfirm = { name -> renaming = null; vm.renamePlaylist(p.id, name) { vm.playlistsRenamed++ } },
         )
     }
     deleting?.let { p ->
@@ -888,7 +965,8 @@ private fun PlaylistRow(p: Playlist, onGo: (String) -> Unit, onMenu: () -> Unit)
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .padding(horizontal = 8.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .combinedClickable(
                 onClick = { onGo(Routes.playlist(p.id)) },
@@ -1033,7 +1111,8 @@ private fun SidebarRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .padding(horizontal = 8.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),

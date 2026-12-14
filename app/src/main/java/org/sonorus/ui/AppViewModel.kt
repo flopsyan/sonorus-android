@@ -1,6 +1,8 @@
 package org.sonorus.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import org.sonorus.SonorusApp
+import org.sonorus.data.ApiException
 import org.sonorus.data.NO_SERVER
 import org.sonorus.data.errorMessage
 import org.sonorus.data.Library
@@ -68,6 +71,17 @@ sealed interface AppPhase {
     data class Ready(val bootstrap: Bootstrap) : AppPhase
 }
 
+/** The stored theme name back as a mode; anything unknown is the default, Dunkel. */
+internal fun themeOf(stored: String?): ThemeMode =
+    ThemeMode.entries.firstOrNull { it.name.equals(stored, ignoreCase = true) } ?: ThemeMode.DARK
+
+/**
+ * The list a create just made, out of the tree it answered with. The newest of that name:
+ * ids only grow (AUTOINCREMENT), and the first match added the song to an older namesake.
+ */
+internal fun newestNamed(tree: PlaylistTree, name: String): Int? =
+    (tree.loose + tree.folders.flatMap { it.playlists }).filter { it.name == name }.maxOfOrNull { it.id }
+
 /** A one-off message shown in a snackbar, like the web app's toasts. */
 data class Toast(val text: String, val isError: Boolean = false, val id: Long = System.nanoTime())
 
@@ -118,8 +132,18 @@ class AppViewModel : ViewModel() {
     private val _toast = MutableStateFlow<Toast?>(null)
     val toast: StateFlow<Toast?> = _toast.asStateFlow()
 
-    private val _theme = MutableStateFlow(ThemeMode.DARK)
+    private val _theme = MutableStateFlow(themeOf(app.settings.theme))
     val theme: StateFlow<ThemeMode> = _theme.asStateFlow()
+
+    private val _loggingIn = MutableStateFlow(false)
+    val loggingIn: StateFlow<Boolean> = _loggingIn.asStateFlow()
+
+    /**
+     * The server turned the stored password down. A login always stores a password, so a
+     * session without one is this state carried over a restart.
+     */
+    private val _loginRejected = MutableStateFlow(app.session.isConfigured && app.session.password.isEmpty())
+    val loginRejected: StateFlow<Boolean> = _loginRejected.asStateFlow()
 
     /** The last loaded bootstrap, kept so the sidebar can redraw after a change. */
     val bootstrap: Bootstrap? get() = (_phase.value as? AppPhase.Ready)?.bootstrap
@@ -229,6 +253,7 @@ class AppViewModel : ViewModel() {
                 // one on purpose: the read that just failed is the app's own
                 // first request, so there is nothing left to confirm.
                 lib.markUnreachable()
+                noteRejected(error)
                 fallBackToDownloads(reason = message(error))
                 return@launch
             }
@@ -301,6 +326,8 @@ class AppViewModel : ViewModel() {
     }
 
     fun login(server: String, user: String, pass: String, onDone: (Boolean) -> Unit) {
+        if (_loggingIn.value) return
+        _loggingIn.value = true
         viewModelScope.launch {
             runCatching {
                 api.login(server, user, pass)
@@ -312,13 +339,28 @@ class AppViewModel : ViewModel() {
                 // to fall back on.
                 lib.bootstrap()
             }.onSuccess {
+                _loginRejected.value = false
+                _loggingIn.value = false
                 applyBootstrap(it)
                 onDone(true)
             }.onFailure {
+                _loggingIn.value = false
                 _phase.value = AppPhase.NeedsLogin(message(it))
                 onDone(false)
             }
         }
+    }
+
+    /**
+     * The stored password was turned down on a re-login. Forgetting it stops the automatic
+     * re-login, which otherwise posted to `/login` every 20 s until the rate limit blocked
+     * the phone; the cookie, the account and the downloads stay. See [loginRejected].
+     */
+    private fun noteRejected(error: Throwable) {
+        if (error !is ApiException || error.code != "bad_login") return
+        val session = app.session
+        if (session.password.isNotEmpty()) session.store(session.serverUrl, session.username, "")
+        _loginRejected.value = true
     }
 
     /**
@@ -332,6 +374,11 @@ class AppViewModel : ViewModel() {
             app.settings.downloadsOnly = false
             player.clearQueue()
             ratings.clear()
+            // Edits made under this account must not go up under the next one.
+            pending.clear()
+            drafts.clear()
+            countWaiting()
+            _loginRejected.value = false
             api.logout()
             lib.store.forgetAccount()
             _phase.value = AppPhase.NeedsLogin()
@@ -416,7 +463,9 @@ class AppViewModel : ViewModel() {
     /** Reloads the sidebar numbers without flipping the screen to a spinner. */
     fun refreshQuietly() {
         viewModelScope.launch {
-            runCatching { lib.bootstrap() }.onSuccess { _phase.value = AppPhase.Ready(it) }
+            runCatching { lib.bootstrap() }
+                .onSuccess { _phase.value = AppPhase.Ready(it) }
+                .onFailure { noteRejected(it) }
         }
     }
 
@@ -430,6 +479,11 @@ class AppViewModel : ViewModel() {
         if (!lib.offline.value) return false
         say("Offline - das geht erst wieder mit Verbindung.", true)
         return true
+    }
+
+    /** Runs [action] only with a server, and says why not otherwise - for edits a screen opens itself. */
+    fun whenOnline(action: () -> Unit) {
+        if (!needsServer()) action()
     }
 
     // --- Downloads ------------------------------------------------------------
@@ -831,7 +885,9 @@ class AppViewModel : ViewModel() {
     fun signIn() {
         app.settings.downloadsOnly = false
         lib.setManualOffline(false)
-        _phase.value = AppPhase.NeedsLogin()
+        _phase.value = AppPhase.NeedsLogin(
+            if (_loginRejected.value) "Der Server hat das gespeicherte Passwort abgelehnt." else ""
+        )
     }
 
     // --- Preferences ----------------------------------------------------------
@@ -894,6 +950,7 @@ class AppViewModel : ViewModel() {
     }
 
     fun setTheme(mode: ThemeMode) {
+        app.settings.theme = mode.name.lowercase()
         _theme.value = mode
     }
 
@@ -1270,7 +1327,23 @@ class AppViewModel : ViewModel() {
 
     fun editSingle(track: Track) {
         if (needsServer()) return
-        _editingSingle.value = track
+        _editingSingle.value = withEdits(track)
+    }
+
+    /** A single's edit as the server answered it; see [withEdits]. */
+    fun singleSaved(track: Track) {
+        editedSingles[track.id] = track
+        refreshQuietly()
+    }
+
+    /**
+     * [track] with the date, genres and cover this phone last saved for it. A row is a
+     * snapshot that nothing refetches, so without this a second edit started from the old
+     * values and sent them back.
+     */
+    fun withEdits(track: Track): Track {
+        val e = editedSingles[track.id] ?: return track
+        return track.copy(releaseDate = e.releaseDate, year = e.year, genres = e.genres, cover = e.cover)
     }
 
     fun closeSingleEditor() {
@@ -1377,26 +1450,31 @@ class AppViewModel : ViewModel() {
      * flow where a new list is never wanted empty.
      */
     fun createPlaylistWithTrack(name: String, track: Track) {
+        // Closed now, not on the answer: the picker came back while the request ran.
+        _pendingAdd.value = null
         if (lib.offline.value) {
             val id = createLocalPlaylist(name, null)
             offlineAdd(id, track.id, name)
-            _pendingAdd.value = null
             return
         }
         viewModelScope.launch {
             runCatching {
                 val created = api.createPlaylist(name, null)
-                val id = (created.tree.loose + created.tree.folders.flatMap { it.playlists })
-                    .firstOrNull { it.name == name }?.id
+                val id = newestNamed(created.tree, name)
                 if (id != null) api.addToPlaylist(id, listOf(track.id))
                 created
             }.onSuccess {
-                _pendingAdd.value = null
                 say("Zu \"$name\" hinzugefügt.")
                 refreshQuietly()
             }.onFailure { say(message(it), true) }
         }
     }
+
+    /** Counts renames from the drawer and the sheet, so an open playlist page reloads under its new name. */
+    var playlistsRenamed by mutableIntStateOf(0)
+
+    /** Deleted in this run, so the shell can close the page of one that is open. */
+    val deletedPlaylists = mutableStateListOf<Int>()
 
     fun renamePlaylist(id: Int, name: String, then: () -> Unit = {}) {
         if (lib.offline.value) {
@@ -1431,7 +1509,8 @@ class AppViewModel : ViewModel() {
     fun pinPlaylist(id: Int, pinned: Boolean, then: () -> Unit = {}) =
         withTree(then) { api.pinPlaylist(id, pinned) }
 
-    fun deletePlaylist(id: Int, then: () -> Unit = {}) {
+    fun deletePlaylist(id: Int, after: () -> Unit = {}) {
+        val then = { deletedPlaylists.add(id); after() }
         if (lib.offline.value) {
             pending.deletePlaylist(id)
             // The songs stay on the phone unless nothing else wants them - the
@@ -1618,5 +1697,8 @@ class AppViewModel : ViewModel() {
          * the old view model left the queue's unrated row to draw empty stars.
          */
         val ratings = mutableStateMapOf<Int, Int>()
+
+        /** Process-scoped like [ratings], for the same rebuilt activity. */
+        val editedSingles = mutableStateMapOf<Int, Track>()
     }
 }
