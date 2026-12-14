@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import org.sonorus.SonorusApp
+import org.sonorus.data.ApiException
 import org.sonorus.data.NO_SERVER
 import org.sonorus.data.errorMessage
 import org.sonorus.data.Library
@@ -68,6 +69,10 @@ sealed interface AppPhase {
     data class Ready(val bootstrap: Bootstrap) : AppPhase
 }
 
+/** The stored theme name back as a mode; anything unknown is the default, Dunkel. */
+internal fun themeOf(stored: String?): ThemeMode =
+    ThemeMode.entries.firstOrNull { it.name.equals(stored, ignoreCase = true) } ?: ThemeMode.DARK
+
 /** A one-off message shown in a snackbar, like the web app's toasts. */
 data class Toast(val text: String, val isError: Boolean = false, val id: Long = System.nanoTime())
 
@@ -118,8 +123,18 @@ class AppViewModel : ViewModel() {
     private val _toast = MutableStateFlow<Toast?>(null)
     val toast: StateFlow<Toast?> = _toast.asStateFlow()
 
-    private val _theme = MutableStateFlow(ThemeMode.DARK)
+    private val _theme = MutableStateFlow(themeOf(app.settings.theme))
     val theme: StateFlow<ThemeMode> = _theme.asStateFlow()
+
+    private val _loggingIn = MutableStateFlow(false)
+    val loggingIn: StateFlow<Boolean> = _loggingIn.asStateFlow()
+
+    /**
+     * The server turned the stored password down. A login always stores a password, so a
+     * session without one is this state carried over a restart.
+     */
+    private val _loginRejected = MutableStateFlow(app.session.isConfigured && app.session.password.isEmpty())
+    val loginRejected: StateFlow<Boolean> = _loginRejected.asStateFlow()
 
     /** The last loaded bootstrap, kept so the sidebar can redraw after a change. */
     val bootstrap: Bootstrap? get() = (_phase.value as? AppPhase.Ready)?.bootstrap
@@ -229,6 +244,7 @@ class AppViewModel : ViewModel() {
                 // one on purpose: the read that just failed is the app's own
                 // first request, so there is nothing left to confirm.
                 lib.markUnreachable()
+                noteRejected(error)
                 fallBackToDownloads(reason = message(error))
                 return@launch
             }
@@ -301,6 +317,8 @@ class AppViewModel : ViewModel() {
     }
 
     fun login(server: String, user: String, pass: String, onDone: (Boolean) -> Unit) {
+        if (_loggingIn.value) return
+        _loggingIn.value = true
         viewModelScope.launch {
             runCatching {
                 api.login(server, user, pass)
@@ -312,13 +330,28 @@ class AppViewModel : ViewModel() {
                 // to fall back on.
                 lib.bootstrap()
             }.onSuccess {
+                _loginRejected.value = false
+                _loggingIn.value = false
                 applyBootstrap(it)
                 onDone(true)
             }.onFailure {
+                _loggingIn.value = false
                 _phase.value = AppPhase.NeedsLogin(message(it))
                 onDone(false)
             }
         }
+    }
+
+    /**
+     * The stored password was turned down on a re-login. Forgetting it stops the automatic
+     * re-login, which otherwise posted to `/login` every 20 s until the rate limit blocked
+     * the phone; the cookie, the account and the downloads stay. See [loginRejected].
+     */
+    private fun noteRejected(error: Throwable) {
+        if (error !is ApiException || error.code != "bad_login") return
+        val session = app.session
+        if (session.password.isNotEmpty()) session.store(session.serverUrl, session.username, "")
+        _loginRejected.value = true
     }
 
     /**
@@ -332,6 +365,11 @@ class AppViewModel : ViewModel() {
             app.settings.downloadsOnly = false
             player.clearQueue()
             ratings.clear()
+            // Edits made under this account must not go up under the next one.
+            pending.clear()
+            drafts.clear()
+            countWaiting()
+            _loginRejected.value = false
             api.logout()
             lib.store.forgetAccount()
             _phase.value = AppPhase.NeedsLogin()
@@ -416,7 +454,9 @@ class AppViewModel : ViewModel() {
     /** Reloads the sidebar numbers without flipping the screen to a spinner. */
     fun refreshQuietly() {
         viewModelScope.launch {
-            runCatching { lib.bootstrap() }.onSuccess { _phase.value = AppPhase.Ready(it) }
+            runCatching { lib.bootstrap() }
+                .onSuccess { _phase.value = AppPhase.Ready(it) }
+                .onFailure { noteRejected(it) }
         }
     }
 
@@ -831,7 +871,9 @@ class AppViewModel : ViewModel() {
     fun signIn() {
         app.settings.downloadsOnly = false
         lib.setManualOffline(false)
-        _phase.value = AppPhase.NeedsLogin()
+        _phase.value = AppPhase.NeedsLogin(
+            if (_loginRejected.value) "Der Server hat das gespeicherte Passwort abgelehnt." else ""
+        )
     }
 
     // --- Preferences ----------------------------------------------------------
@@ -894,6 +936,7 @@ class AppViewModel : ViewModel() {
     }
 
     fun setTheme(mode: ThemeMode) {
+        app.settings.theme = mode.name.lowercase()
         _theme.value = mode
     }
 

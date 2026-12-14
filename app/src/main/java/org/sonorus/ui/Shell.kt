@@ -158,6 +158,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
     val playerState by vm.player.state.collectAsState()
     val toast by vm.toast.collectAsState()
     val offline by vm.offline.collectAsState()
+    val loginRejected by vm.loginRejected.collectAsState()
     // Saveable, so the player is still open after Android rebuilt the activity in the
     // background, and after the split-screen strip took the shell's place for a while.
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -334,11 +335,14 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                 // appearing, because the page under it has to move down for it
                 // and a page that jumps is what reads as the bug.
                 AnimatedVisibility(
-                    visible = offline && !watching,
+                    visible = (offline || loginRejected) && !watching,
                     enter = expandVertically(Motion.travel()) + fadeIn(Motion.entering()),
                     exit = shrinkVertically(Motion.travel()) + fadeOut(Motion.quick()),
                 ) {
-                    OfflineBanner { nav.navigate(Routes.DOWNLOADS) { launchSingleTop = true } }
+                    OfflineBanner(loginRejected) {
+                        if (loginRejected) vm.signIn()
+                        else nav.navigate(Routes.DOWNLOADS) { launchSingleTop = true }
+                    }
                 }
                 SonorusNavHost(vm, nav)
             }
@@ -567,7 +571,7 @@ private fun BottomTabs(
  * be done about it.
  */
 @Composable
-private fun OfflineBanner(onClick: () -> Unit) {
+private fun OfflineBanner(loginRejected: Boolean, onClick: () -> Unit) {
     val colors = SonorusTheme.colors
     Row(
         Modifier
@@ -580,7 +584,9 @@ private fun OfflineBanner(onClick: () -> Unit) {
     ) {
         Icon(Icons.Filled.CloudOff, null, tint = colors.accent, modifier = Modifier.size(16.dp))
         Text(
-            "Offline - du hörst deine Downloads",
+            // A rejected password is the one cause the user has to act on, and the tap does it.
+            if (loginRejected) "Anmeldung abgelehnt - tippe, um dich neu anzumelden"
+            else "Offline - du hörst deine Downloads",
             style = MaterialTheme.typography.bodySmall,
             color = colors.accent,
         )

@@ -123,6 +123,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean(KEY_VIDEO_FILL, false)
         set(value) = prefs.edit().putBoolean(KEY_VIDEO_FILL, value).apply()
 
+    /** `dark`, `light` or `auto`: per device, the way the web keeps it in localStorage. */
+    var theme: String
+        get() = prefs.getString(KEY_THEME, "dark") ?: "dark"
+        set(value) = prefs.edit().putString(KEY_THEME, value).apply()
+
     /**
      * How a book is set: face, size, leading and margin.
      *
@@ -189,5 +194,6 @@ class Settings(context: Context) {
         const val KEY_READER_SIZE = "readerSize"
         const val KEY_READER_LEADING = "readerLeading"
         const val KEY_READER_MARGIN = "readerMargin"
+        const val KEY_THEME = "theme"
     }
 }
