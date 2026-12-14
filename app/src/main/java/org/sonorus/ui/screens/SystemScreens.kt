@@ -235,7 +235,7 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                 vm.setDownloadsWifiOnly(it)
             }
             Text(
-                "Mit mobilen Daten wartet die Warteschlange, statt zu laden.",
+                "Mit mobilen Daten warten Downloads auf WLAN.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textFaint,
             )

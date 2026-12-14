@@ -1633,7 +1633,7 @@ private fun PlayerMenu(
                 onDismiss(); onQuality()
             }
             if (!track.missing && !track.isSpoken) {
-                MenuItem(Icons.AutoMirrored.Filled.QueueMusic, "In die Warteschlange") {
+                MenuItem(Icons.AutoMirrored.Filled.QueueMusic, "Zur Warteschlange") {
                     onDismiss(); onEnqueue()
                 }
             }

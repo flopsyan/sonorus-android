@@ -510,7 +510,7 @@ class AppViewModel : ViewModel() {
         downloads.add(fresh)
         say(
             when {
-                !downloads.allowedNow -> "In die Warteschlange - es wartet auf WLAN."
+                !downloads.allowedNow -> "Wartet auf WLAN."
                 fresh.size == 1 -> "Wird heruntergeladen."
                 else -> "${Fmt.plural(fresh.size, words.one, words.many)} werden heruntergeladen."
             }
@@ -544,7 +544,7 @@ class AppViewModel : ViewModel() {
         val missing = fresh.count { !downloads.store.isDownloaded(it.id) }
         say(
             when {
-                !downloads.allowedNow -> "In die Warteschlange - es wartet auf WLAN."
+                !downloads.allowedNow -> "Wartet auf WLAN."
                 missing == 0 -> "Ist schon heruntergeladen."
                 missing == 1 -> "Wird heruntergeladen."
                 else -> "${Fmt.plural(missing, words.one, words.many)} werden heruntergeladen."

@@ -325,7 +325,7 @@ fun TrackMenu(
                     DownloadStatus.RUNNING -> MenuItem(Icons.Filled.Close, "Download abbrechen") {
                         onDismiss(); actions.onCancelDownload(track)
                     }
-                    DownloadStatus.QUEUED -> MenuItem(Icons.Filled.Close, "Aus der Warteschlange nehmen") {
+                    DownloadStatus.QUEUED -> MenuItem(Icons.Filled.Close, "Download abbrechen") {
                         onDismiss(); actions.onCancelDownload(track)
                     }
                     DownloadStatus.FAILED -> MenuItem(Icons.Filled.Download, "Download erneut versuchen") {
