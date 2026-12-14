@@ -1,5 +1,6 @@
 package org.sonorus.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -377,6 +378,9 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                 SonorusNavHost(vm, nav)
             }
         }
+        // Registered when the drawer opens, so it is the newest and asked first: on a page with
+        // something to pop, the NavHost's handler otherwise took the back and left the drawer open.
+        if (drawer.isOpen) BackHandler { scope.launch { drawer.close() } }
     }
 
     // The two sheets stand in for tabs, so what they open replaces the stack the way a tab does.
