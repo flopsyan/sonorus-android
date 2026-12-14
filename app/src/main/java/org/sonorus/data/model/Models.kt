@@ -799,7 +799,21 @@ data class EbookProgress(
     /** How far through the whole book, 0 to 1 - what a progress bar wants. */
     val read: Double = 0.0,
     val touchedAt: String = "",
-)
+) {
+    /** A place set on the phone, with `started` and `read` worked out the way the server's `placeIn` does. */
+    fun movedTo(documents: Int, doc: Int, ratio: Double, finished: Boolean): EbookProgress {
+        val total = maxOf(1, documents)
+        // Clamped for the share only: the reader opens at [doc] as it was set.
+        val at = minOf(doc, total - 1)
+        return copy(
+            doc = doc,
+            ratio = ratio,
+            finished = finished,
+            started = at > 0 || ratio > 0 || finished,
+            read = if (finished) 1.0 else minOf(1.0, (at + ratio) / total),
+        )
+    }
+}
 
 /** One entry of the book's own table of contents, by spine position. */
 @Serializable

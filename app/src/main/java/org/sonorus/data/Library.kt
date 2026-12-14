@@ -12,6 +12,7 @@ import org.sonorus.data.model.PlayerInfo
 import org.sonorus.data.model.ShowResponse
 import org.sonorus.data.model.ShowsResponse
 import org.sonorus.data.model.VideoHomeResponse
+import org.sonorus.data.sync.PendingWrite
 import org.sonorus.data.sync.PendingWrites
 import org.sonorus.data.model.AlbumResponse
 import org.sonorus.data.model.AlbumsResponse
@@ -19,6 +20,7 @@ import org.sonorus.data.model.ArtistResponse
 import org.sonorus.data.model.ArtistsResponse
 import org.sonorus.data.model.BookResponse
 import org.sonorus.data.model.Bootstrap
+import org.sonorus.data.model.Ebook
 import org.sonorus.data.model.EbookAuthorResponse
 import org.sonorus.data.model.EbookResponse
 import org.sonorus.data.model.EbooksResponse
@@ -72,6 +74,12 @@ internal fun serverAnswered(error: Throwable): Boolean = when (error) {
     is ApiException -> error.code != "not_json" && error.code != "bad_url"
     is SerializationException -> true
     else -> false
+}
+
+/** A place still queued for the server is newer than the one the server answers with. */
+internal fun withQueuedPlace(book: Ebook, queued: List<PendingWrite>): Ebook {
+    val place = queued.lastOrNull { it.kind == "ebookProgress" && it.ebookId == book.id } ?: return book
+    return book.copy(progress = book.progress.movedTo(book.documents, place.doc, place.ratio, place.completed))
 }
 
 /**
@@ -402,7 +410,9 @@ class Library(
         if (offline.value) {
             Offline.ebook(store.snapshot, id) ?: gone("Dieses Buch")
         } else {
-            reachableAfter { api.ebook(id) }.also { store.refreshEbook(it.book) }
+            reachableAfter { api.ebook(id) }
+                .let { it.copy(book = withQueuedPlace(it.book, pending?.writes.orEmpty())) }
+                .also { store.refreshEbook(it.book) }
         }
 
     /**

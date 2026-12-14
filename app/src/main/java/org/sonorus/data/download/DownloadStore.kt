@@ -287,13 +287,7 @@ class DownloadStore(
             if (entry.book.id != id) entry
             else entry.copy(
                 book = entry.book.copy(
-                    progress = entry.book.progress.copy(
-                        doc = doc,
-                        ratio = ratio,
-                        finished = finished,
-                        started = true,
-                        read = if (finished) 1.0 else entry.book.progress.read,
-                    )
+                    progress = entry.book.progress.movedTo(entry.book.documents, doc, ratio, finished),
                 )
             )
         })
