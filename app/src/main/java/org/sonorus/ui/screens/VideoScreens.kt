@@ -349,17 +349,17 @@ private fun ContinueCard(vm: AppViewModel, item: ContinueItem, onGo: (String) ->
             PlayBadge(Modifier.align(Alignment.Center))
             if (v.progress.started) ProgressLine(v.progress, Modifier.align(Alignment.BottomStart), endGap = 44.dp)
             // Bottom right, the way the web tile has it: a series moves on, a film leaves the row.
+            // The target is larger than the circle: a near miss would start the video.
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(5.dp)
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xA0100E14))
+                    .size(48.dp)
                     .clickable(onClick = onDone),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Check, "Als gesehen markieren", tint = Color.White, modifier = Modifier.size(18.dp))
+                Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0xA0100E14)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Check, "Als gesehen markieren", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
             }
         }
         Spacer(Modifier.height(6.dp))
