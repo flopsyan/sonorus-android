@@ -695,10 +695,7 @@ fun GenresScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     val load = rememberLoad("genres") { vm.lib.genres() }
     LoadBox(load, skeleton = { CardGridSkeleton() }) { data ->
         if (data.genres.isEmpty()) {
-            return@LoadBox EmptyNote(
-                "Noch keine Genres. Sie kommen aus den Tags der Dateien - " +
-                    "oder du vergibst sie von Hand am Album oder an einer Single."
-            )
+            return@LoadBox EmptyNote("Noch keine Genres - sie kommen aus den Tags oder vom Bearbeiten eines Albums.")
         }
         val grid = rememberLazyGridState()
         val favorites = data.genres.filter { it.favorite }

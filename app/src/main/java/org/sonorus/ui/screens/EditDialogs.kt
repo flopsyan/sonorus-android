@@ -95,8 +95,7 @@ fun EditAlbumDialog(vm: AppViewModel, album: Album, onDismiss: () -> Unit, onSav
             DialogField("Erscheinungsdatum", date, placeholder = "17.05.2013, 05.2013 oder 2013") { date = it }
             DialogField("Genres", genres, placeholder = "Mit Komma trennen") { genres = it }
             Text(
-                "Datum, Genres und Cover gehören zum Album und gelten für alle seine Songs - " +
-                    "auch für später hinzugefügte oder umbenannte.",
+                "Gilt für alle Songs des Albums, auch für später hinzugefügte.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textFaint,
             )
@@ -300,8 +299,7 @@ fun EditAuthorDialog(
             },
         )
         Text(
-            "Ohne eigenes Bild zeigt Sonorus das Cover eines Titels. Der Name kommt aus dem " +
-                "Ordnernamen und lässt sich hier nicht ändern.",
+            "Ohne eigenes Bild zeigt Sonorus das Cover eines Titels.",
             style = MaterialTheme.typography.bodySmall,
             color = SonorusTheme.colors.textDim,
         )
@@ -361,13 +359,8 @@ fun EditBookDialog(
         }
         DialogField("Erscheinungsdatum", date, placeholder = "26.10.2016, 10.2016 oder 2016") { date = it }
         Text(
-            if (isDrama) {
-                "Ein Hörspiel hat eine Besetzung statt eines Sprechers, deshalb steht hier keine " +
-                    "„Gesprochen von“-Zeile. Titel und Autor kommen aus den Ordnernamen."
-            } else {
-                "„Gesprochen von“ steht auf der Buchseite; leer lassen blendet die Zeile aus. " +
-                    "Titel und Autor kommen aus den Ordnernamen."
-            },
+            if (isDrama) "Titel und Autor kommen aus den Ordnernamen."
+            else "Leer lassen blendet „Gesprochen von“ auf der Buchseite aus.",
             style = MaterialTheme.typography.bodySmall,
             color = SonorusTheme.colors.textDim,
         )

@@ -875,7 +875,7 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
         }
         if (data.playlists.folders.isEmpty() && data.playlists.loose.isEmpty()) {
             Text(
-                "Noch keine Playlist. Lang auf eine tippen öffnet ihr Menü.",
+                "Noch keine Playlist.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textFaint,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
