@@ -97,6 +97,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.compositeOver
@@ -819,13 +821,19 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
         ) {
             RackLabelText("Playlists")
             Row {
-                IconButton(onClick = { if (vm.lib.offline.value) newList = true else choosingKind = true }, modifier = Modifier.size(32.dp)) {
+                IconButton(
+                    onClick = { if (vm.lib.offline.value) newList = true else choosingKind = true },
+                    modifier = Modifier.minimumInteractiveComponentSize().size(32.dp),
+                ) {
                     Icon(
                         Icons.Filled.PlaylistAdd, "Neue Playlist",
                         tint = colors.textDim, modifier = Modifier.size(18.dp),
                     )
                 }
-                IconButton(onClick = { newFolder = true }, modifier = Modifier.size(32.dp)) {
+                IconButton(
+                    onClick = { newFolder = true },
+                    modifier = Modifier.minimumInteractiveComponentSize().size(32.dp),
+                ) {
                     Icon(
                         Icons.Filled.CreateNewFolder, "Neuer Ordner",
                         tint = colors.textDim, modifier = Modifier.size(18.dp),
@@ -850,7 +858,7 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
                 RackLabelText(folder.name)
                 IconButton(
                     onClick = { deletingFolder = folder.id to folder.name },
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize().size(26.dp),
                 ) {
                     Icon(
                         Icons.Filled.Close, "Ordner löschen",
@@ -957,7 +965,8 @@ private fun PlaylistRow(p: Playlist, onGo: (String) -> Unit, onMenu: () -> Unit)
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .padding(horizontal = 8.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .combinedClickable(
                 onClick = { onGo(Routes.playlist(p.id)) },
@@ -1102,7 +1111,8 @@ private fun SidebarRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .padding(horizontal = 8.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),

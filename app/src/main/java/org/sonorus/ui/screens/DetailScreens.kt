@@ -546,7 +546,7 @@ fun AlbumScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
                     onPlay = { vm.playCollection(tracks, source, key, shuffle.value) },
                     shuffle = shuffle.value,
                     onToggleShuffle = { shuffle.value = !shuffle.value },
-                    onEdit = { editing = true },
+                    onEdit = { vm.whenOnline { editing = true } },
                     extra = { FavoriteButton(vm, "albums", album.id, album.favorite) },
                     // Kept in step with the server: a song that appears on the
                     // record after a scan is fetched, one that goes is let go.
@@ -612,7 +612,7 @@ fun ArtistScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
                         onPlay = { vm.playCollection(tracks, artist.name, key, shuffle.value) },
                         shuffle = shuffle.value,
                         onToggleShuffle = { shuffle.value = !shuffle.value },
-                        onEdit = { editing = true },
+                        onEdit = { vm.whenOnline { editing = true } },
                         extra = { FavoriteButton(vm, "artists", artist.id, artist.favorite) },
                         // Kept in step like an album: a song that appears under
                         // this artist after a scan is fetched, one that goes is

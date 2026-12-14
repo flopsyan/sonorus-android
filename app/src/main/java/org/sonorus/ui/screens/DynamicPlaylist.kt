@@ -52,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -542,18 +543,21 @@ private fun CheckRow(option: FilterOption, checked: Boolean, withArtist: Boolean
 private fun RangeChip(label: String, onRemove: () -> Unit) {
     val colors = SonorusTheme.colors
     val shape = RoundedCornerShape(999.dp)
+    // The whole chip removes, so its touch can reach 48 dp without the pill growing.
     Row(
         Modifier
+            .minimumInteractiveComponentSize()
             .clip(shape)
             .background(colors.accentSoft)
             .border(1.dp, colors.accentLine, shape)
-            .padding(start = 12.dp, end = 2.dp),
+            .clickable(onClick = onRemove)
+            .padding(start = 12.dp, end = 11.dp)
+            .heightIn(min = 34.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Text(label, style = num(13.sp), color = colors.accent)
-        IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Filled.Close, "Bereich $label entfernen", tint = colors.accent, modifier = Modifier.size(16.dp))
-        }
+        Icon(Icons.Filled.Close, "Bereich $label entfernen", tint = colors.accent, modifier = Modifier.size(16.dp))
     }
 }
 

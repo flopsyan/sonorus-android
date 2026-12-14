@@ -481,6 +481,11 @@ class AppViewModel : ViewModel() {
         return true
     }
 
+    /** Runs [action] only with a server, and says why not otherwise - for edits a screen opens itself. */
+    fun whenOnline(action: () -> Unit) {
+        if (!needsServer()) action()
+    }
+
     // --- Downloads ------------------------------------------------------------
 
     /**
