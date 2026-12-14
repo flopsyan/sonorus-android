@@ -9,8 +9,9 @@ import java.util.zip.ZipFile
  * The reading view is one HTML document per chapter loaded out of the EPUB,
  * and the server does three things on the way out: it finds the entry in the
  * zip, it decides the media type, and it writes the reader's own stylesheet and
- * script into the head. With the server out of reach the app has to do the same
- * three, or a downloaded book opens as unstyled text with no page turning.
+ * script into the head (after taking the book's own scripts out). With the server
+ * out of reach the app has to do the same, or a downloaded book opens as unstyled
+ * text with no page turning.
  *
  * The head written here is the same string `src/models/ebooks.js` writes. If
  * that one changes this one has to change with it - they are one contract, and
@@ -25,6 +26,10 @@ object LocalBook {
             "maximum-scale=1, user-scalable=no\">" +
             "<link rel=\"stylesheet\" href=\"/static/reader/reader.css\">" +
             "<script defer src=\"/static/reader/reader.js\"></script>"
+
+    /** `READER_CSP` of `src/models/ebooks.js`: a book may style itself and run the reader, never its own script. */
+    const val CSP = "default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+        "font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'"
 
     private val MIME = mapOf(
         "xhtml" to "application/xhtml+xml",
@@ -99,6 +104,13 @@ object LocalBook {
         return out.joinToString("/")
     }
 
+    /** The book's own scripts out, as `readerDocument()` does: they would run with the session. */
+    internal fun scrub(html: String): String = html
+        .replace(Regex("<script\\b[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("<script\\b[^>]*/>", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\son[a-z]+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("(href|src)\\s*=\\s*([\"'])\\s*javascript:[^\"']*\\2", RegexOption.IGNORE_CASE), "\$1=\"#\"")
+
     /**
      * Writes the reader into the document.
      *
@@ -106,9 +118,10 @@ object LocalBook {
      * one with only a body, and one that is neither - EPUBs in the wild are all
      * three.
      */
-    private fun inject(source: String, language: String): ByteArray {
-        val html = if (language.isEmpty()) source else Regex("<html\\b", RegexOption.IGNORE_CASE)
-            .replaceFirst(source, "<html lang=\"${language.replace("\"", "")}\"")
+    internal fun inject(source: String, language: String): ByteArray {
+        val clean = scrub(source)
+        val html = if (language.isEmpty()) clean else Regex("<html\\b", RegexOption.IGNORE_CASE)
+            .replaceFirst(clean, "<html lang=\"${language.replace("\"", "")}\"")
         val head = Regex("</head>", RegexOption.IGNORE_CASE)
         if (head.containsMatchIn(html)) {
             return head.replaceFirst(html, "$HEAD</head>").toByteArray()

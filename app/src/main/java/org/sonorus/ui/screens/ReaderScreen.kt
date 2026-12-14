@@ -787,7 +787,7 @@ private class ReaderClient(
                 response.code,
                 // A WebView refuses a response with an empty reason phrase.
                 response.message.ifEmpty { "OK" },
-                emptyMap(),
+                headersFor(url),
                 ByteArrayInputStream(response.body.bytes()),
             )
         }.getOrNull()
@@ -820,9 +820,14 @@ private class ReaderClient(
 
             else -> null
         } ?: return null
-        return WebResourceResponse(piece.mime, "utf-8", 200, "OK", emptyMap(),
+        return WebResourceResponse(piece.mime, "utf-8", 200, "OK", headersFor(url),
             ByteArrayInputStream(piece.bytes))
     }
+
+    /** The book's own files carry the server's CSP, which a response built here would otherwise drop. */
+    private fun headersFor(url: String): Map<String, String> =
+        if (url.removePrefix(vm.api.serverUrl).startsWith(readPrefix)) mapOf("Content-Security-Policy" to LocalBook.CSP)
+        else emptyMap()
 
     /**
      * The paging script and its sheet ship with the app (copies of the server's
