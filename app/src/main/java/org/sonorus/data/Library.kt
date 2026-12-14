@@ -140,6 +140,8 @@ class Library(
         scope.launch { watchServer() }
     }
 
+    // Called from the connectivity collector, probes and requests at once: unlocked, a stale write could stick.
+    @Synchronized
     private fun recompute() {
         _offline.value = _manual.value || !connectivity.online.value || _unreachable.value
     }
