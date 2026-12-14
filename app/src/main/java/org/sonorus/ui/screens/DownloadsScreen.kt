@@ -235,6 +235,16 @@ fun DownloadsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                         )
                     }
 
+                    if (ebookState.failed.isNotEmpty()) {
+                        Text(
+                            "${Fmt.plural(ebookState.failed.size, "E-Book", "E-Books")} nicht geladen: " +
+                                ebookState.failed.values.first(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.danger,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+
                     if (state.failed.isNotEmpty()) {
                         Text(
                             "${Fmt.plural(state.failed.size, "Titel", "Titel")} nicht geladen: " +
