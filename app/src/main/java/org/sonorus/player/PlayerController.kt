@@ -239,9 +239,9 @@ class PlayerController(
     private fun chaptersHere(): List<Chapter> {
         val track = _state.value.current ?: return emptyList()
         if (track.audiobookId != chapterBook) return emptyList()
-        val at = _state.value.order.getOrNull(_state.value.pos) ?: return emptyList()
-        val partIndex = _state.value.order.indexOf(at)
-        return _chapters.value.filter { it.part == partIndex }
+        // A chapter's part is the book's part, i.e. the queue index, not the place in the play order.
+        val part = _state.value.order.getOrNull(_state.value.pos) ?: return emptyList()
+        return _chapters.value.filter { it.part == part }
     }
 
     private fun followChapter() {
@@ -563,7 +563,7 @@ class PlayerController(
             // Something was put on while the songs were fetched (a tap, the car), and that wins.
             if (_state.value.queue.isNotEmpty()) return
 
-            val (order, pos, resumes) = stored.orderFor(tracks, _state.value.shuffle)
+            val (order, pos, resumes) = stored.orderFor(tracks, _state.value.shuffle && tracks.none { it.isSpoken })
             val positionMs = if (resumes) stored.positionMs else 0
 
             _state.value = _state.value.copy(
@@ -676,13 +676,13 @@ class PlayerController(
         source: String = "",
         sourceKey: String = "",
     ): Queued {
-        val wanted = tracks.getOrNull(startIndex)
         val list = playable(tracks)
         if (list.isEmpty()) return Queued(emptyList(), 0)
-        val start = wanted?.let { w -> list.indexOfFirst { it.id == w.id }.takeIf { it >= 0 } } ?: 0
+        val start = startIn(tracks, startIndex)
 
         history.clear()
-        val shuffle = _state.value.shuffle
+        // A book or a podcast is never dealt out; the switch is hidden there.
+        val shuffle = _state.value.shuffle && list.none { it.isSpoken }
         val order = if (shuffle) {
             // Keep the track that was clicked, spread everything else behind it -
             // and not with its own name first, which is the one repeat the spread
@@ -825,10 +825,12 @@ class PlayerController(
             resetListening()
             return
         }
-        pushHistory()
+        // Only a move goes into the history, or "back" would walk a song that never left.
         if (exoPlayer.hasNextMediaItem()) {
+            pushHistory()
             exoPlayer.seekToNextMediaItem()
-        } else if (state.repeat == "all") {
+        } else if (state.repeat == "all" && state.current?.isSpoken != true) {
+            pushHistory()
             // Wrapping around deals a fresh order while shuffled.
             if (state.shuffle) reshuffleFromStart() else exoPlayer.seekTo(0, 0)
         }
@@ -872,7 +874,7 @@ class PlayerController(
             return
         }
 
-        val target = if (state.shuffle) popHistory(state.order) else state.pos - 1
+        val target = if (state.shuffle && state.current?.isSpoken != true) popHistory(state.order) else state.pos - 1
         if (target == null || target < 0) {
             resetListening()
             exoPlayer.seekTo(0)
@@ -891,17 +893,17 @@ class PlayerController(
      */
     fun playChapter(chapter: Chapter) {
         val state = _state.value
-        if (chapter.part !in state.order.indices) return
-        val here = state.order.indexOf(state.order.getOrNull(state.pos) ?: -1)
+        val at = state.order.indexOf(chapter.part)
+        if (at < 0) return
         val ms = (chapter.offset * 1000).toLong().coerceAtLeast(0L)
-        if (chapter.part == here) {
+        if (chapter.part == state.order.getOrNull(state.pos)) {
             seekTo(ms)
             return
         }
         pushHistory()
         resetListening()
         wake()
-        exoPlayer.seekTo(chapter.part, ms)
+        exoPlayer.seekTo(at, ms)
         exoPlayer.playWhenReady = true
         startTicker()
     }
@@ -964,9 +966,11 @@ class PlayerController(
 
     fun setShuffle(on: Boolean) {
         val state = _state.value
-        if (state.order.isEmpty()) {
+        // Spoken word keeps its order and only remembers the mode for the next music.
+        if (state.order.isEmpty() || state.current?.isSpoken == true) {
             _state.value = state.copy(shuffle = on)
             if (!on) history.clear()
+            applyRepeat()
             return
         }
         val current = state.order[state.pos]
@@ -995,6 +999,7 @@ class PlayerController(
         history.clear()
         _state.value = state.copy(order = order, pos = pos, shuffle = on)
         rearrangeAround(order.map { state.queue[it] }, pos)
+        applyRepeat()
     }
 
     private fun reshuffleFromStart() {
@@ -1003,6 +1008,8 @@ class PlayerController(
         val last = state.order.getOrNull(state.pos)?.let { Shuffle.artistOf(state.queue[it]) }
         val order = Shuffle.spread(state.order, avoid = last) { Shuffle.artistOf(state.queue[it]) }
         _state.value = state.copy(order = order, pos = 0)
+        // The new opener can be the song just heard, which the transition would take for a reopen.
+        resetListening()
         pushPlaylist(order.map { state.queue[it] }, 0, 0)
         exoPlayer.playWhenReady = true
     }
@@ -1018,11 +1025,22 @@ class PlayerController(
 
     fun setRepeat(mode: String) {
         _state.value = _state.value.copy(repeat = mode)
-        exoPlayer.repeatMode = when (mode) {
-            "all" -> Player.REPEAT_MODE_ALL
-            "one" -> Player.REPEAT_MODE_ONE
+        applyRepeat()
+    }
+
+    /**
+     * ExoPlayer's repeat for the app's. Off while spoken word plays, whose switch is hidden; and
+     * off for a shuffled "all", whose wrap deals a fresh order in [next] and at the end of the queue.
+     */
+    private fun applyRepeat() {
+        val state = _state.value
+        val mode = when {
+            state.current?.isSpoken == true -> Player.REPEAT_MODE_OFF
+            state.repeat == "one" -> Player.REPEAT_MODE_ONE
+            state.repeat == "all" && !state.shuffle -> Player.REPEAT_MODE_ALL
             else -> Player.REPEAT_MODE_OFF
         }
+        if (exoPlayer.repeatMode != mode) exoPlayer.repeatMode = mode
     }
 
     // --- Internals ------------------------------------------------------------
@@ -1199,6 +1217,7 @@ class PlayerController(
                 }
             }
             _state.value = _state.value.copy(pos = index)
+            applyRepeat()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1214,6 +1233,12 @@ class PlayerController(
             if (playbackState == Player.STATE_ENDED) {
                 reportListening()
                 flushHeard(ended = true)
+                // A shuffled "all" plays without ExoPlayer's repeat, so the wrap lands here.
+                val state = _state.value
+                if (state.repeat == "all" && state.shuffle && state.current?.isSpoken != true) {
+                    pushHistory()
+                    reshuffleFromStart()
+                }
             }
             if (playbackState == Player.STATE_READY) {
                 recoveries = 0
@@ -1371,6 +1396,16 @@ internal data class SavedQueue(
     val sourceKey: String = "",
     val positionMs: Long = 0,
 )
+
+/**
+ * Where [startIndex] of [tracks] lands once missing files are dropped. Counted rather than looked up
+ * by id, or a list holding the same song twice starts at its first occurrence.
+ */
+internal fun startIn(tracks: List<Track>, startIndex: Int): Int {
+    val wanted = tracks.getOrNull(startIndex) ?: return 0
+    if (wanted.missing) return 0
+    return tracks.take(startIndex).count { !it.missing }
+}
 
 /** [resumes] is false when the song that was playing did not come back, so its playhead means nothing. */
 internal data class RestoredOrder(val order: List<Int>, val pos: Int, val resumes: Boolean)
