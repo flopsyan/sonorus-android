@@ -181,6 +181,8 @@ class PlayerController(
             /* handleAudioFocus = */ true,
         )
         .setHandleAudioBecomingNoisy(true)
+        // Holds Wi-Fi as well as the CPU while playing, or a stream can stall with the screen off.
+        .setWakeMode(C.WAKE_MODE_NETWORK)
         // What the notification's two skip buttons move by. They are bound to
         // `COMMAND_SEEK_BACK`/`COMMAND_SEEK_FORWARD` rather than to anything of
         // this class's own, because a controller outside the app - the
