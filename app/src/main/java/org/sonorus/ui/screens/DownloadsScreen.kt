@@ -226,32 +226,29 @@ fun DownloadsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                     }
 
                     if (videoState.failed.isNotEmpty()) {
-                        Text(
+                        FailedLine(
                             "${Fmt.plural(videoState.failed.size, "Video", "Videos")} nicht geladen: " +
                                 videoState.failed.values.first(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.danger,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            onRetry = { vm.videoDownloads.retryFailed() },
+                            onDismiss = { vm.videoDownloads.dismissFailed() },
                         )
                     }
 
                     if (ebookState.failed.isNotEmpty()) {
-                        Text(
+                        FailedLine(
                             "${Fmt.plural(ebookState.failed.size, "E-Book", "E-Books")} nicht geladen: " +
                                 ebookState.failed.values.first(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.danger,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            onRetry = { vm.ebookDownloads.retryFailed() },
+                            onDismiss = { vm.ebookDownloads.dismissFailed() },
                         )
                     }
 
                     if (state.failed.isNotEmpty()) {
-                        Text(
+                        FailedLine(
                             "${Fmt.plural(state.failed.size, "Titel", "Titel")} nicht geladen: " +
                                 state.failed.values.first(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.danger,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            onRetry = { vm.downloads.retryFailed() },
+                            onDismiss = { vm.downloads.dismissFailed() },
                         )
                     }
 
@@ -374,5 +371,18 @@ private fun SpokenSection(label: String, books: List<Book>, vm: AppViewModel, on
             meta = Fmt.durationRack(book.duration),
             coverUrl = vm.coverUrl(book.cover),
         ) { onOpen(book.id) }
+    }
+}
+
+/** A failure with its two ways out: fetch it again, or let it go. */
+@Composable
+private fun FailedLine(text: String, onRetry: () -> Unit, onDismiss: () -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = SonorusTheme.colors.danger)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SonorusButton("Erneut versuchen", onClick = onRetry)
+            SonorusButton("Ausblenden", onClick = onDismiss)
+        }
     }
 }

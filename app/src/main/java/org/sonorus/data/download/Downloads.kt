@@ -127,6 +127,8 @@ class Downloads(
     /** The queue itself. Guarded by its own lock - the worker is not the only writer. */
     private val pending = ArrayDeque<Track>()
     private val failed = mutableMapOf<Int, String>()
+    // The songs behind [failed], so a failure can be asked for again; only ids still in [failed] count.
+    private val failedTracks = mutableMapOf<Int, Track>()
 
     /**
      * The songs this **run** has put on the phone, and what the run is expected
@@ -413,6 +415,21 @@ class Downloads(
         publish()
     }
 
+    /** Every song that failed and is still listed, once more. */
+    fun retryFailed() {
+        val again = synchronized(pending) { failedTracks.filterKeys { it in failed }.values.toList() }
+        add(again, manual = false)
+    }
+
+    /** Takes the failures off the screen without fetching them. */
+    fun dismissFailed() {
+        synchronized(pending) {
+            failed.clear()
+            failedTracks.clear()
+        }
+        publish()
+    }
+
     fun cancelAll() {
         val going = synchronized(pending) {
             val ids = pending.map { it.id } + listOfNotNull(active?.id)
@@ -580,7 +597,12 @@ class Downloads(
                     }
                     fruitless = 0
                     if (!job.isCancelled) {
-                        failure?.let { synchronized(pending) { failed[next.id] = errorMessage(it) } }
+                        failure?.let {
+                            synchronized(pending) {
+                                failed[next.id] = errorMessage(it)
+                                failedTracks[next.id] = next
+                            }
+                        }
                     }
                     // Whether it arrived or failed, this song is behind the run now -
                     // a bar that stops at a file the server refused would never

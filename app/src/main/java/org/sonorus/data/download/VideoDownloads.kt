@@ -131,6 +131,8 @@ class VideoDownloads(
 
     private val pending = ArrayDeque<Item>()
     private val failed = mutableMapOf<Int, String>()
+    // The items behind [failed], so a failure can be asked for again; only ids still in [failed] count.
+    private val failedItems = mutableMapOf<Int, Item>()
     // Collected as they finish, so a cancel never touches what was here before the run.
     private val runDownloaded = mutableSetOf<Int>()
 
@@ -203,6 +205,20 @@ class VideoDownloads(
             store.removeVideo(videoId)
             publish()
         }
+    }
+
+    /** Every video that failed and is still listed, once more. */
+    fun retryFailed() {
+        add(synchronized(pending) { failedItems.filterKeys { it in failed }.values.toList() })
+    }
+
+    /** Takes the failures off the screen without fetching them. */
+    fun dismissFailed() {
+        synchronized(pending) {
+            failed.clear()
+            failedItems.clear()
+        }
+        publish()
     }
 
     fun cancelAll() {
@@ -300,7 +316,10 @@ class VideoDownloads(
                     }
                     fruitless = 0
                     if (!job.isCancelled && failure != null && failure !is CancellationException) {
-                        synchronized(pending) { failed[next.videoId] = errorMessage(failure) }
+                        synchronized(pending) {
+                            failed[next.videoId] = errorMessage(failure)
+                            failedItems[next.videoId] = next
+                        }
                     }
                     active = null
                     progress = 0f

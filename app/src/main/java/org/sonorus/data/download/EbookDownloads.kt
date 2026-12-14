@@ -18,6 +18,7 @@ import org.sonorus.data.SonorusApi
 import org.sonorus.data.errorMessage
 import org.sonorus.data.model.Ebook
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.io.FileOutputStream
 
 /** What one book's download is doing. */
@@ -62,11 +63,15 @@ class EbookDownloads(
 
     fun progressOf(id: Int): Float = _state.value.running[id] ?: 0f
 
+    // The books behind `failed`, so a failure can be asked for again.
+    private val failedBooks = ConcurrentHashMap<Int, Ebook>()
+
     fun download(book: Ebook) {
         synchronized(jobs) {
             if (jobs[book.id]?.isActive == true) return
             jobs[book.id] = scope.launch {
                 _state.update { it.copy(running = it.running + (book.id to 0f), failed = it.failed - book.id) }
+                failedBooks[book.id] = book
                 val error = runCatching { fetch(book) }.exceptionOrNull()
                 // A cancel is the user's, not a failure to show; two books at once must not overwrite each other.
                 _state.update {
@@ -78,6 +83,16 @@ class EbookDownloads(
                 }
             }
         }
+    }
+
+    /** Every book that failed and is still listed, once more. */
+    fun retryFailed() {
+        _state.value.failed.keys.mapNotNull { failedBooks[it] }.forEach(::download)
+    }
+
+    /** Takes the failures off the screen without fetching them. */
+    fun dismissFailed() {
+        _state.update { it.copy(failed = emptyMap()) }
     }
 
     fun cancel(id: Int) {
