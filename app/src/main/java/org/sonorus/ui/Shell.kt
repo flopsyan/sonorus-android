@@ -237,14 +237,24 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                 drawerContainerColor = colors.surface,
                 drawerContentColor = colors.text,
             ) {
-                Sidebar(
-                    vm = vm,
-                    data = data,
-                    onGo = { target ->
-                        scope.launch { drawer.close() }
-                        nav.navigate(target) { launchSingleTop = true }
-                    },
-                )
+                Box(Modifier.fillMaxSize()) {
+                    Sidebar(
+                        vm = vm,
+                        data = data,
+                        onGo = { target ->
+                            scope.launch { drawer.close() }
+                            nav.navigate(target) {
+                                launchSingleTop = true
+                                if (target == Routes.HOME) popUpTo(Routes.HOME)
+                            }
+                        },
+                    )
+                    // The drawer covers the scaffold's host, and its playlist actions answer here.
+                    SnackbarHost(
+                        snackbar,
+                        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars),
+                    ) { ToastSnackbar(it) }
+                }
             }
         },
     ) {
@@ -380,16 +390,20 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.surface,
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp)
-            ) {
-                PlaylistLibrary(vm, data) { target ->
-                    listsOpen = false
-                    goFromSheet(target)
+            Box {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 24.dp)
+                ) {
+                    PlaylistLibrary(vm, data) { target ->
+                        listsOpen = false
+                        goFromSheet(target)
+                    }
                 }
+                // The sheet is a window of its own over the scaffold's host.
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)) { ToastSnackbar(it) }
             }
         }
     }
