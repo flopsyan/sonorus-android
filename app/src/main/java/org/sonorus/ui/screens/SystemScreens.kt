@@ -350,7 +350,7 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                     Chip("Original", videoQuality == "original") { vm.setVideoDownloadQuality("original") }
                     Chip("Kleiner (720p)", videoQuality == "small") { vm.setVideoDownloadQuality("small") }
                 }
-                Text("Lossless", style = MaterialTheme.typography.bodyLarge, color = colors.text)
+                Text("Original streamen", style = MaterialTheme.typography.bodyLarge, color = colors.text)
                 val losslessWifiOnly by vm.losslessWifiOnly.collectAsState()
                 SwitchRow("Nur über WLAN", losslessWifiOnly) {
                     vm.setLosslessWifiOnly(it)

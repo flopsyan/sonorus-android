@@ -1297,7 +1297,7 @@ private fun QualitySheet(vm: AppViewModel, onDismiss: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             if (!ready) {
                 Text(
-                    "Dieser Server liefert nur das Original, ihm fehlt ffmpeg.",
+                    "Dieser Server liefert nur das Original aus - dort ist kein ffmpeg installiert.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textDim,
                 )
@@ -1397,7 +1397,7 @@ private fun StreamQualitySheet(vm: AppViewModel, track: Track, onDismiss: () -> 
                 "„${track.title}“ wird vom Server geladen statt vom Gerät und braucht " +
                     "dafür Daten. Gilt nur für diesen Song - der nächste läuft wieder vom Gerät."
             } else {
-                "„${track.title}“ wird über mobile Daten in voller Größe geladen. " +
+                "„${track.title}“ wird über mobile Daten im Original geladen. " +
                     "Gilt nur für diesen Song - der nächste läuft wieder klein."
             },
             confirmLabel = "Einmalig laden",

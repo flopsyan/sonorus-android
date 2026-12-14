@@ -778,7 +778,7 @@ class AppViewModel : ViewModel() {
         // The running song keeps its stream on purpose: switching this must not
         // put a gap in the music. It applies to the next track, and to this one
         // as soon as anything else reopens it.
-        say(if (on) "Lossless nur noch über WLAN." else "Lossless auch über mobile Daten.")
+        say(if (on) "Original nur noch über WLAN." else "Original auch über mobile Daten.")
     }
 
     fun setDownloadsWifiOnly(on: Boolean) {
@@ -815,7 +815,7 @@ class AppViewModel : ViewModel() {
         // than silently ignored - a switch that does not move and does not
         // explain itself reads as broken.
         if (quality == Quality.ORIGINAL && !losslessAllowed.value) {
-            say("Lossless ist auf WLAN beschränkt - mit mobilen Daten bleibt es bei Opus 128.", true)
+            say("Original ist auf WLAN beschränkt - mit mobilen Daten bleibt es bei Opus 128.", true)
             return
         }
         app.settings.setStreamQuality(quality)
@@ -856,11 +856,11 @@ class AppViewModel : ViewModel() {
         val track = player.state.value.current ?: return
         app.quality.allowOnce(track.id)
         player.reopenAtCurrentQuality()
-        say("Einmalig in voller Qualität - nur für diesen Song.")
+        say("Einmalig im Original - nur für diesen Song.")
     }
 
     fun qualityPickerBlocked(): String? =
-        if (_qualityReady.value) null else "Dieser Server liefert nur das Original."
+        if (_qualityReady.value) null else "Dieser Server liefert nur das Original aus - dort ist kein ffmpeg installiert."
 
     /**
      * The quality a song lies here in, or null when it is not downloaded.
