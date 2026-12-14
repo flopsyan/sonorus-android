@@ -50,7 +50,8 @@ object DownloadNotification {
         // A video running is the bigger thing to report; the songs wait behind it in words.
         val showVideo = video.busy && (video.active != null || !state.busy)
         val stalled = if (showVideo) video.stalled else state.stalled
-        val songs = if (state.running > 1) "Noch ${state.running} Songs" else "Noch 1 Song"
+        // Book parts and episodes are in this queue too, so not "Songs".
+        val songs = "Noch ${state.running} Titel"
         val text = stalled ?: when {
             showVideo -> listOfNotNull(video.line, songs.takeIf { state.busy }).joinToString(" · ")
             else -> songs

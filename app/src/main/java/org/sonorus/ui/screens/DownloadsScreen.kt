@@ -80,7 +80,8 @@ fun DownloadsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     // of their own to be rebuilt on. They are on the phone like everything else
     // here, and this is the page that says what is.
     val ebookState by vm.ebookDownloads.state.collectAsState()
-    val ebooks = remember(ebookState, snapshot) { snapshot.ebooks.map { it.book } }
+    // Read again, not from [snapshot]: that one only moves with the song queue.
+    val ebooks = remember(ebookState, snapshot) { vm.downloads.store.snapshot.ebooks.map { it.book } }
     // Films and episodes have their own queue too; a series is listed episode by episode.
     val videoState by vm.videoDownloads.state.collectAsState()
     val videos = remember(videoState, snapshot) {
@@ -166,7 +167,8 @@ fun DownloadsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    Fmt.plural(state.running, "Song", "Songs"),
+                                    // Parts and episodes ride in this queue too.
+                                    Fmt.plural(state.running, "Titel", "Titel"),
                                     style = num(12.sp),
                                     color = colors.textDim,
                                 )
@@ -225,8 +227,8 @@ fun DownloadsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
 
                     if (videoState.failed.isNotEmpty()) {
                         Text(
-                            "${Fmt.plural(videoState.failed.size, "Video", "Videos")} konnten nicht geladen " +
-                                "werden. Der erste Fehler: ${videoState.failed.values.first()}",
+                            "${Fmt.plural(videoState.failed.size, "Video", "Videos")} nicht geladen: " +
+                                videoState.failed.values.first(),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.danger,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -235,8 +237,8 @@ fun DownloadsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
 
                     if (state.failed.isNotEmpty()) {
                         Text(
-                            "${Fmt.plural(state.failed.size, "Song", "Songs")} konnten nicht geladen " +
-                                "werden. Der erste Fehler: ${state.failed.values.first()}",
+                            "${Fmt.plural(state.failed.size, "Titel", "Titel")} nicht geladen: " +
+                                state.failed.values.first(),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.danger,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -316,10 +318,7 @@ fun DownloadsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                         )
                     } else if (spokenTotal == 0 && ebooks.isEmpty() && videos.isEmpty()) {
                         Text(
-                            "Noch nichts heruntergeladen. Auf einem Album, einer Playlist, einem " +
-                                "Hörbuch, einem E-Book oder im Menü eines Songs steht " +
-                                "\"Herunterladen\"; bei einem Podcast steht der Pfeil neben der " +
-                                "einzelnen Folge.",
+                            "Noch nichts hier - „Herunterladen“ steht auf Alben, Playlists, Büchern und im Song-Menü.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textDim,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
@@ -333,10 +332,9 @@ fun DownloadsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     if (clearing) {
         ConfirmDialog(
             title = "Alle Downloads entfernen",
-            message = "${Fmt.plural(tracks.size + spokenTotal + videos.size, "Titel", "Titel")} " +
-                "(${Fmt.bytes(state.bytes + videoState.bytes)}) " +
-                "werden von diesem Gerät gelöscht. Auf dem Server bleibt alles, wie es ist - " +
-                "ohne Verbindung ist danach aber nichts mehr abspielbar.",
+            message = "${Fmt.plural(tracks.size + spokenTotal + videos.size + ebooks.size, "Titel", "Titel")} " +
+                "(${Fmt.bytes(state.bytes + videoState.bytes + ebooks.sumOf { it.size })}) " +
+                "gehen von diesem Gerät, auf dem Server bleibt alles.",
             confirmLabel = "Entfernen",
             onDismiss = { clearing = false },
             onConfirm = {
