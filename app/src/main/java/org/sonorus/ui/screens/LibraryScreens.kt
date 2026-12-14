@@ -145,6 +145,7 @@ fun trackActions(
         onCancelDownload = { vm.downloads.cancel(it.id) },
         onRemoveDownload = { vm.removeDownloads(listOf(it)) },
         holdersOf = { vm.downloadHolders(it) },
+        shown = { vm.withEdits(it) },
     )
 }
 

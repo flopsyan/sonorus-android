@@ -74,6 +74,8 @@ data class TrackActions(
     val onRemoveDownload: (Track) -> Unit = {},
     /** The downloaded collections that still hold a song, named for the question before deleting it. */
     val holdersOf: (Track) -> List<String> = { emptyList() },
+    /** The row with a single's edit from this phone laid over it - the same reasoning as [starsOf]. */
+    val shown: (Track) -> Track = { it },
 )
 
 @Composable
@@ -135,7 +137,8 @@ fun TrackList(
         if (tracks.isEmpty() && emptyNote != null) {
             item { EmptyNote(emptyNote) }
         }
-        itemsIndexed(tracks, key = { i, _ -> keys[i] }) { index, track ->
+        itemsIndexed(tracks, key = { i, _ -> keys[i] }) { index, row ->
+            val track = actions.shown(row)
             TrackRow(
                 track = track,
                 index = if (numbered) index + 1 else null,

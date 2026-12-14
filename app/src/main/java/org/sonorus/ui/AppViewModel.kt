@@ -1313,7 +1313,23 @@ class AppViewModel : ViewModel() {
 
     fun editSingle(track: Track) {
         if (needsServer()) return
-        _editingSingle.value = track
+        _editingSingle.value = withEdits(track)
+    }
+
+    /** A single's edit as the server answered it; see [withEdits]. */
+    fun singleSaved(track: Track) {
+        editedSingles[track.id] = track
+        refreshQuietly()
+    }
+
+    /**
+     * [track] with the date, genres and cover this phone last saved for it. A row is a
+     * snapshot that nothing refetches, so without this a second edit started from the old
+     * values and sent them back.
+     */
+    fun withEdits(track: Track): Track {
+        val e = editedSingles[track.id] ?: return track
+        return track.copy(releaseDate = e.releaseDate, year = e.year, genres = e.genres, cover = e.cover)
     }
 
     fun closeSingleEditor() {
@@ -1661,5 +1677,8 @@ class AppViewModel : ViewModel() {
          * the old view model left the queue's unrated row to draw empty stars.
          */
         val ratings = mutableStateMapOf<Int, Int>()
+
+        /** Process-scoped like [ratings], for the same rebuilt activity. */
+        val editedSingles = mutableStateMapOf<Int, Track>()
     }
 }

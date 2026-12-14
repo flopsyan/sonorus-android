@@ -123,7 +123,7 @@ fun EditAlbumDialog(vm: AppViewModel, album: Album, onDismiss: () -> Unit, onSav
  */
 @UnstableApi
 @Composable
-fun EditSingleDialog(vm: AppViewModel, track: Track, onDismiss: () -> Unit, onSaved: () -> Unit) {
+fun EditSingleDialog(vm: AppViewModel, track: Track, onDismiss: () -> Unit, onSaved: (Track) -> Unit) {
     val colors = SonorusTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -150,7 +150,7 @@ fun EditSingleDialog(vm: AppViewModel, track: Track, onDismiss: () -> Unit, onSa
                         cover = coverPayload(vm, cover),
                     )
                 }.onSuccess {
-                    onSaved()
+                    onSaved(it.track)
                     onDismiss()
                     vm.say("Single gespeichert.")
                 }.onFailure { vm.say(vm.message(it), true) }

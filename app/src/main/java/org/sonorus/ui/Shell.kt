@@ -222,7 +222,9 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
         // belong to both, and in a reading view it belongs to the page.
         gesturesEnabled = !reading && !watching,
         drawerContent = {
+            // With the state, the sheet handles system back itself and closes.
             ModalDrawerSheet(
+                drawerState = drawer,
                 drawerContainerColor = colors.surface,
                 drawerContentColor = colors.text,
             ) {
@@ -354,6 +356,15 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
         }
     }
 
+    // The two sheets stand in for tabs, so what they open replaces the stack the way a tab does.
+    // Without restoreState: these routes carry an id, and a restore would bring back the last one.
+    val goFromSheet: (String) -> Unit = { target ->
+        nav.navigate(target) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+        }
+    }
+
     if (listsOpen) {
         ModalBottomSheet(
             onDismissRequest = { listsOpen = false },
@@ -368,7 +379,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
             ) {
                 PlaylistLibrary(vm, data) { target ->
                     listsOpen = false
-                    nav.navigate(target) { launchSingleTop = true }
+                    goFromSheet(target)
                 }
             }
         }
@@ -385,7 +396,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
         ) {
             val goSpoken: (String) -> Unit = { target ->
                 spokenOpen = false
-                nav.navigate(target) { launchSingleTop = true }
+                goFromSheet(target)
             }
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                 SidebarLabel("Gesprochenes")
@@ -448,7 +459,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
             vm = vm,
             track = track,
             onDismiss = { vm.closeSingleEditor() },
-            onSaved = { vm.refreshQuietly() },
+            onSaved = { vm.singleSaved(it) },
         )
     }
 
