@@ -49,6 +49,7 @@ data class PlayerState(
     /** Indices into [queue] - the order playback actually follows. */
     val order: List<Int> = emptyList(),
     val pos: Int = -1,
+    /** Whether the transport shows pause: true while buffering, so buffering does not read as paused. */
     val playing: Boolean = false,
     val shuffle: Boolean = false,
     /** `off`, `all` or `one`. */
@@ -379,7 +380,7 @@ class PlayerController(
         _state.value = _state.value.copy(
             positionMs = exoPlayer.currentPosition,
             durationMs = exoPlayer.duration.takeIf { it > 0 } ?: 0,
-            playing = playing,
+            playing = !Util.shouldShowPlayButton(exoPlayer),
         )
         if (!playing) {
             lastTick = -1.0
@@ -1191,8 +1192,12 @@ class PlayerController(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            _state.value = _state.value.copy(playing = isPlaying)
             if (isPlaying) startTicker() else reportListening()
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            val showsPause = !Util.shouldShowPlayButton(exoPlayer)
+            if (_state.value.playing != showsPause) _state.value = _state.value.copy(playing = showsPause)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
