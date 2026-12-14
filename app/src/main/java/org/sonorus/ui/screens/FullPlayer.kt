@@ -82,6 +82,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -307,12 +308,21 @@ fun SharedTransitionScope.FullPlayer(
     // the index is what makes this screen redraw as the playhead crosses into
     // the next one, which is the only thing that moves while a book plays.
     val chapterIndex by vm.player.chapterAt.collectAsState()
-    val chapter = remember(chapterIndex) { vm.player.currentChapter() }
+    // The list too: a new book can start on the same index as the last one.
+    val chapterList by vm.player.chapters.collectAsState()
+    val chapter = remember(chapterIndex, chapterList) { vm.player.currentChapter() }
 
     // The words come out of the file itself, and only this screen shows them -
     // so only this screen asks for them, and only while it is open.
     val lyrics by vm.lyrics.collectAsState()
-    LaunchedEffect(track.id) { vm.loadLyrics(track) }
+    LaunchedEffect(track.id) {
+        vm.loadLyrics(track)
+        // The button is gone on a song without lyrics, so the panel would have no way to close.
+        if (!track.hasLyrics) {
+            showLyrics = false
+            showOffset = false
+        }
+    }
     // Which line is being sung - a touch early on purpose, see
     // [LYRICS_LEAD_SECONDS] - and moved by whatever this song's own file needed,
     // see [Lyrics.offset]. -1 before the first one, and always -1 for a lyric
@@ -589,7 +599,7 @@ fun SharedTransitionScope.FullPlayer(
                         if (!spoken) {
                             IconButton(
                                 onClick = { vm.askForPlaylist(track, allowCreate = false) },
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(
                                     Icons.Filled.Add,
@@ -613,7 +623,7 @@ fun SharedTransitionScope.FullPlayer(
                             // a different control.
                             val fetching = downloadStatus == DownloadStatus.RUNNING ||
                                 downloadStatus == DownloadStatus.QUEUED
-                            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                                 if (fetching) {
                                     // Queued, or running but not yet weighed:
                                     // there is nothing honest to draw, so it
@@ -969,10 +979,10 @@ fun SharedTransitionScope.FullPlayer(
         ConfirmDialog(
             title = "Download entfernen",
             message = if (whole) {
-                "\"${track.book.ifEmpty { track.title }}\" wird komplett von diesem Gerät " +
+                "„${track.book.ifEmpty { track.title }}“ wird komplett von diesem Gerät " +
                     "gelöscht. Auf dem Server bleibt alles."
             } else {
-                "\"${track.title}\" wird von diesem Gerät gelöscht. Auf dem Server bleibt alles."
+                "„${track.title}“ wird von diesem Gerät gelöscht. Auf dem Server bleibt alles."
             },
             confirmLabel = "Entfernen",
             onDismiss = { confirmingRemove = false },
@@ -991,7 +1001,7 @@ fun SharedTransitionScope.FullPlayer(
     if (confirmingCancel) {
         ConfirmDialog(
             title = "Download abbrechen",
-            message = "\"${track.title}\" wird nicht weiter geladen. Was schon auf dem " +
+            message = "„${track.title}“ wird nicht weiter geladen. Was schon auf dem " +
                 "Gerät ist, bleibt und wird beim nächsten Versuch fortgesetzt.",
             confirmLabel = "Download abbrechen",
             // Not "Abbrechen" next to "Abbrechen": here the action *is* an
@@ -1109,7 +1119,11 @@ private fun QueuePanel(vm: AppViewModel, state: PlayerState, modifier: Modifier 
         if (shown.isEmpty()) {
             item {
                 Text(
-                    "Danach kommt nichts mehr.",
+                    when (if (state.current?.isSpoken == true) "off" else state.repeat) {
+                        "one" -> "Dieser Song wird wiederholt."
+                        "all" -> "Danach beginnt die Warteschlange von vorn."
+                        else -> "Danach kommt nichts mehr."
+                    },
                     color = colors.textFaint,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 14.dp),
@@ -1120,7 +1134,7 @@ private fun QueuePanel(vm: AppViewModel, state: PlayerState, modifier: Modifier 
 
         item {
             RackLabelText(
-                if (state.shuffle) "Als Nächstes (gemischt)" else "Als Nächstes",
+                if (state.shuffle && state.current?.isSpoken != true) "Als Nächstes (Zufall)" else "Als Nächstes",
                 Modifier.padding(top = 14.dp, bottom = 4.dp),
             )
         }
@@ -1171,8 +1185,8 @@ private fun QueuePanel(vm: AppViewModel, state: PlayerState, modifier: Modifier 
                     "Verschieben",
                     tint = colors.textDim,
                     modifier = Modifier
-                        .size(40.dp)
-                        .padding(10.dp)
+                        .size(48.dp)
+                        .padding(14.dp)
                         // Keyed on the slot, which is the one thing about this
                         // row that does not change while it is being dragged.
                         .pointerInput(i) {
@@ -1212,7 +1226,7 @@ private fun QueuePanel(vm: AppViewModel, state: PlayerState, modifier: Modifier 
                 )
                 IconButton(
                     onClick = { vm.player.removeFromQueue(state.pos + 1 + i) },
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         Icons.Filled.Close,
@@ -1247,6 +1261,7 @@ private fun QualityChip(label: String, modifier: Modifier = Modifier, onClick: (
         style = RackLabel,
         color = colors.textFaint,
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(999.dp))
             .border(1.dp, colors.line, RoundedCornerShape(999.dp))
             .pressable(onClick = onClick)
@@ -1282,8 +1297,7 @@ private fun QualitySheet(vm: AppViewModel, onDismiss: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             if (!ready) {
                 Text(
-                    "Dieser Server kann nur das Original ausliefern - dort ist kein " +
-                        "ffmpeg installiert. Es gibt also nichts umzustellen.",
+                    "Dieser Server liefert nur das Original, ihm fehlt ffmpeg.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textDim,
                 )
@@ -1300,7 +1314,7 @@ private fun QualitySheet(vm: AppViewModel, onDismiss: () -> Unit) {
             Spacer(Modifier.height(18.dp))
             QualityRow(
                 label = "Herunterladen",
-                hint = "Gilt für neue Downloads. Was schon auf dem Gerät liegt, bleibt, wie es ist.",
+                hint = "Gilt für neue Downloads, nicht für schon geladene Songs.",
                 selected = download,
                 onPick = { vm.setDownloadQuality(it) },
             )
@@ -1380,10 +1394,10 @@ private fun StreamQualitySheet(vm: AppViewModel, track: Track, onDismiss: () -> 
         ConfirmDialog(
             title = "Einmalig in ${shortCodec(track.codec)}",
             message = if (here != null) {
-                "\"${track.title}\" wird vom Server geladen statt vom Gerät und braucht " +
+                "„${track.title}“ wird vom Server geladen statt vom Gerät und braucht " +
                     "dafür Daten. Gilt nur für diesen Song - der nächste läuft wieder vom Gerät."
             } else {
-                "\"${track.title}\" wird über mobile Daten in voller Größe geladen. " +
+                "„${track.title}“ wird über mobile Daten in voller Größe geladen. " +
                     "Gilt nur für diesen Song - der nächste läuft wieder klein."
             },
             confirmLabel = "Einmalig laden",
@@ -1605,8 +1619,11 @@ private fun PlayerMenu(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            MenuItem(Icons.AutoMirrored.Filled.PlaylistAdd, "Zu Playlist hinzufügen") {
-                onDismiss(); onAddToPlaylist()
+            // An episode belongs to its show and a part to its book, as on the player itself.
+            if (!track.isSpoken) {
+                MenuItem(Icons.AutoMirrored.Filled.PlaylistAdd, "Zu Playlist hinzufügen") {
+                    onDismiss(); onAddToPlaylist()
+                }
             }
             // The chip under the transport is the quick way and only switches
             // the stream. This is the one that sets both defaults, which is what
@@ -1614,7 +1631,7 @@ private fun PlayerMenu(
             MenuItem(Icons.Filled.GraphicEq, "Qualität ändern") {
                 onDismiss(); onQuality()
             }
-            if (!track.missing) {
+            if (!track.missing && !track.isSpoken) {
                 MenuItem(Icons.AutoMirrored.Filled.QueueMusic, "In die Warteschlange") {
                     onDismiss(); onEnqueue()
                 }
@@ -1782,7 +1799,7 @@ private fun LyricOffsetCard(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             RackLabelText("Versatz", Modifier.weight(1f))
-            IconButton(onClick = onClose, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Close, "Schließen", tint = colors.textDim, modifier = Modifier.size(16.dp))
             }
         }
@@ -1790,7 +1807,7 @@ private fun LyricOffsetCard(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { onChange(offset - OFFSET_STEP) }, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = { onChange(offset - OFFSET_STEP) }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Remove, "Eine Zehntelsekunde früher", tint = colors.text)
             }
             // Monospace, so the number does not jump sideways as it is dragged
@@ -1802,7 +1819,7 @@ private fun LyricOffsetCard(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { onChange(offset + OFFSET_STEP) }, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = { onChange(offset + OFFSET_STEP) }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Add, "Eine Zehntelsekunde später", tint = colors.text)
             }
         }
@@ -1844,7 +1861,7 @@ private fun LyricOffsetCard(
                 "Zurücksetzen",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textDim,
-                modifier = Modifier.clickable { onChange(0.0) },
+                modifier = Modifier.minimumInteractiveComponentSize().clickable { onChange(0.0) },
             )
             Text("später", style = MaterialTheme.typography.bodySmall, color = colors.textFaint)
         }
