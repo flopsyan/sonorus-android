@@ -3,6 +3,7 @@ package org.sonorus.data.sync
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * One thing the user did that the server has not heard about yet.
@@ -237,6 +238,20 @@ class PendingWrites(private val file: File) {
 
     fun done(seq: Long) = synchronized(lock) {
         write(state.copy(writes = state.writes.filterNot { it.seq == seq }))
+    }
+
+    /**
+     * Sends a write that is already queued and takes it out only if the server took it.
+     * Queued afterwards instead, a failed send outlived newer ones and overwrote them later.
+     */
+    suspend fun sendNow(seq: Long, send: suspend () -> Unit): Boolean = try {
+        send()
+        done(seq)
+        true
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (error: Throwable) {
+        false
     }
 
     /**
