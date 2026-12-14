@@ -401,12 +401,12 @@ private fun RatingPanel(counts: Map<String, Int>, onGo: (String) -> Unit) {
 @Composable
 private fun LyricsPanel(counts: LyricsCounts) {
     SharePanel(
-        "Lyrics",
+        "Songtexte",
         done = counts.file + counts.lrc,
         listOf(
             SharePart("In der Datei", counts.file, ratingColor(5)),
             SharePart("LRC-Datei", counts.lrc, ratingColor(3)),
-            SharePart("Keine Lyrics", counts.none, ratingColor(0)),
+            SharePart("Kein Songtext", counts.none, ratingColor(0)),
         ),
     )
 }
