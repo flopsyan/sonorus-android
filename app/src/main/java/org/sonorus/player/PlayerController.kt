@@ -370,6 +370,11 @@ class PlayerController(
         heard = _state.value.current?.takeIf { it.isSpoken }?.let {
             Heard(it, positionSec, exoPlayer.duration.takeIf { d -> d > 0 }?.div(1000.0) ?: it.duration)
         }
+        // A download that came or went changes which songs play from the phone.
+        if (library.store.ids !== seenDownloads) {
+            seenDownloads = library.store.ids
+            refreshUpcoming()
+        }
         _state.value = _state.value.copy(
             positionMs = exoPlayer.currentPosition,
             durationMs = exoPlayer.duration.takeIf { it > 0 } ?: 0,
@@ -505,6 +510,8 @@ class PlayerController(
                 .distinctUntilChanged()
                 .collect { saveQueue() }
         }
+        // Leaving Wi-Fi or switching the quality must reach the songs already queued.
+        scope.launch { quality.streamQuality.collect { refreshUpcoming() } }
     }
 
     /**
@@ -1079,6 +1086,30 @@ class PlayerController(
             library.store.entryOf(track.id)?.let { return Quality.of(it.quality) }
         }
         return Quality.served(track, quality.qualityFor(track.id))
+    }
+
+    /** The download index [refreshUpcoming] last looked at; replaced, never changed, on every write. */
+    private var seenDownloads: Set<Int>? = null
+
+    /**
+     * Points every queued item but the running one at the file or stream it should come from now.
+     * The URI is baked in when an item is built, so a queue would otherwise keep asking for the
+     * original on mobile data or open a download that was removed.
+     */
+    private fun refreshUpcoming() {
+        val state = _state.value
+        val running = exoPlayer.currentMediaItemIndex
+        for (i in 0 until exoPlayer.mediaItemCount) {
+            if (i == running) continue
+            val track = state.queue.getOrNull(state.order.getOrNull(i) ?: continue) ?: continue
+            val item = exoPlayer.getMediaItemAt(i)
+            if (item.mediaId != track.id.toString()) continue
+            val uri = item.localConfiguration?.uri?.toString()
+            val local = library.store.isDownloaded(track.id) && !quality.isExceptionFor(track.id)
+            val stale = if (local) uri?.startsWith("file:") != true
+            else uri != api.streamUrl(track.id, quality.qualityFor(track.id))
+            if (stale) exoPlayer.replaceMediaItem(i, mediaItem(track))
+        }
     }
 
     private fun pushPlaylist(tracks: List<Track>, index: Int, positionMs: Long) {
