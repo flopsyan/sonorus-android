@@ -178,7 +178,7 @@ fun PodcastScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
 
     LoadBox(load, skeleton = { DetailSkeleton() }) { data ->
         val show = data.podcast
-        val source = "Podcast: ${show.name}"
+        val source = "Sendung: ${show.name}"
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 DetailHead(

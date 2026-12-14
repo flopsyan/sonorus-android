@@ -961,7 +961,7 @@ private fun LibraryBody(model: StatsModel) {
             SpokenRow(
                 "Podcasts",
                 listOf(
-                    Fmt.plural(spoken.podcasts.shows, "Show", "Shows"),
+                    Fmt.plural(spoken.podcasts.shows, "Sendung", "Sendungen"),
                     Fmt.plural(spoken.podcasts.episodes, "Folge", "Folgen"),
                     "${Fmt.number(spoken.podcasts.unplayed)} ungehört",
                 ),

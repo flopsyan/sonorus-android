@@ -184,7 +184,7 @@ private fun Actions(vm: AppViewModel, data: StatsItemResponse, onGo: (String) ->
         "artists" -> "Zum Interpreten" to Routes.artist(item.id)
         "albums" -> "Zum Album" to Routes.album(item.id)
         "genres" -> "Zum Genre" to Routes.genre(listOf(item.id))
-        "podcasts" -> "Zum Podcast" to Routes.podcast(item.id)
+        "podcasts" -> "Zur Sendung" to Routes.podcast(item.id)
         "books" -> "Zum Hörbuch" to Routes.book("audiobooks", item.id)
         "dramas" -> "Zum Hörspiel" to Routes.book("audiodramas", item.id)
         "movies" -> "Zum Film" to Routes.movie(item.id)
@@ -249,7 +249,7 @@ private fun kindOf(list: String): String = when (list) {
     "artists" -> "Interpret"
     "albums" -> "Album"
     "genres" -> "Genre"
-    "podcasts" -> "Podcast"
+    "podcasts" -> "Sendung"
     "books" -> "Hörbuch"
     "dramas" -> "Hörspiel"
     "movies" -> "Film"
