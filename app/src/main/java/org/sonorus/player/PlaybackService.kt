@@ -341,7 +341,8 @@ class PlaybackService : MediaLibraryService() {
                         MediaSession.MediaItemsWithStartPosition(
                             app.player.mediaItems(queued.tracks),
                             queued.startIndex,
-                            C.TIME_UNSET,
+                            // An episode opens where it was left, as on the phone.
+                            ((queued.tracks.getOrNull(queued.startIndex)?.resumeAt ?: 0.0) * 1000).toLong(),
                         )
                     )
                 }
