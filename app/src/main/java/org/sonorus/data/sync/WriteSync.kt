@@ -3,6 +3,7 @@ package org.sonorus.data.sync
 import org.sonorus.data.ApiException
 import org.sonorus.data.SonorusApi
 import org.sonorus.data.download.DownloadStore
+import org.sonorus.data.model.Track
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -97,13 +98,13 @@ class WriteSync(
             "playlistDelete" -> api.deletePlaylist(write.playlistId)
             "playlistAdd" -> api.addToPlaylist(write.playlistId, listOf(write.trackId))
 
-            // A row the server never had is nothing to remove. It cannot
-            // normally get this far - an add and a remove of the same song
-            // cancel in the queue - but a queue carried over from an older
-            // build might, and asking the server to delete item 0 would be a
-            // 404 that reads like a real failure.
-            "playlistRemove" -> if (write.itemId > 0) {
-                api.removeFromPlaylist(write.playlistId, write.itemId)
+            // The row is looked up now: the stored item id is whatever list the
+            // download came from, often another playlist's or none at all.
+            "playlistRemove" -> {
+                val rows = api.playlist(write.playlistId).tracks
+                rowToRemove(rows, write.trackId, write.itemId)?.let {
+                    api.removeFromPlaylist(write.playlistId, it)
+                }
             }
 
             "folderCreate" -> {
@@ -124,6 +125,15 @@ class WriteSync(
      * honest place to put the list until the folder is really there.
      */
     private fun realFolder(folderId: Int?): Int? = folderId?.takeIf { it > 0 }
+}
+
+/**
+ * The playlist row a queued removal means, or null when the song is not in the
+ * list any more. [itemId] only breaks the tie when the song is in it twice.
+ */
+internal fun rowToRemove(rows: List<Track>, trackId: Int, itemId: Int): Int? {
+    val own = rows.filter { it.id == trackId }.mapNotNull { it.itemId }
+    return own.firstOrNull { it == itemId } ?: own.firstOrNull()
 }
 
 /**
