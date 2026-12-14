@@ -1,6 +1,8 @@
 package org.sonorus.ui.screens
 
+import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -56,6 +58,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.sonorus.ui.components.ServerOnlyNote
@@ -137,6 +141,19 @@ private fun scanPhase(phase: String): String = when (phase) {
     else -> "Scan läuft"
 }
 
+private fun displayName(context: Context, uri: Uri): String? =
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+
+/** The toast after a CSV import, from the answer of `POST /api/import/csv`. */
+internal fun importSummary(answer: JsonObject): String {
+    val matched = answer["matched"]?.jsonPrimitive?.intOrNull ?: 0
+    val open = answer["issues"]?.jsonPrimitive?.intOrNull ?: 0
+    val imported = "${Fmt.plural(matched, "Song", "Songs")} importiert"
+    return if (open > 0) "$imported, ${Fmt.plural(open, "Mitteilung", "Mitteilungen")} offen." else "$imported."
+}
+
 // --- Settings ---------------------------------------------------------------
 
 @UnstableApi
@@ -161,17 +178,15 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
         if (uri == null) return@rememberLauncherForActivityResult
         importing = true
         scope.launch {
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "CSV-Import"
             runCatching {
+                // The picker's URI ends in a document id ("msf:1000012345"), not in the file name.
+                val name = withContext(Dispatchers.IO) { displayName(context, uri) } ?: "CSV-Import"
                 val text = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 } ?: error("Die Datei konnte nicht gelesen werden.")
                 vm.api.importCsv(text, name)
             }.onSuccess { answer ->
-                val obj = answer.jsonObject
-                val added = obj["added"]?.jsonPrimitive?.content ?: "0"
-                val open = obj["issues"]?.jsonPrimitive?.content ?: "0"
-                vm.say("$added Songs importiert, $open Mitteilung(en) offen.")
+                vm.say(importSummary(answer.jsonObject))
                 vm.refreshQuietly()
             }.onFailure { vm.say(vm.message(it), true) }
             importing = false
