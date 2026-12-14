@@ -9,6 +9,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -712,6 +713,7 @@ class PlayerController(
         val order = state.order + added
         _state.value = state.copy(queue = queue, order = order)
         for (track in list) exoPlayer.addMediaItem(mediaItem(track))
+        wake()
         if (state.pos < 0) {
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
@@ -789,8 +791,14 @@ class PlayerController(
     // --- Transport ------------------------------------------------------------
 
     fun play() {
-        exoPlayer.playWhenReady = true
+        // Prepares after an error and starts over after the queue ended, where playWhenReady alone does nothing.
+        Util.handlePlayButtonAction(exoPlayer)
         startTicker()
+    }
+
+    /** A player stopped by an error ignores seeks until it is prepared again. */
+    private fun wake() {
+        if (exoPlayer.playbackState == Player.STATE_IDLE && exoPlayer.mediaItemCount > 0) exoPlayer.prepare()
     }
 
     fun pause() {
@@ -801,11 +809,13 @@ class PlayerController(
         saveQueue()
     }
 
-    fun toggle() = if (exoPlayer.isPlaying) pause() else play()
+    // Not isPlaying: while buffering that is false, and the button would press play again.
+    fun toggle() = if (Util.shouldShowPlayButton(exoPlayer)) play() else pause()
 
     fun next() {
         val state = _state.value
         if (state.order.isEmpty()) return
+        wake()
         // Inside a book "next" means one chapter, not one file - there is only
         // ever the one file, so the old meaning had nothing to do. Running out
         // of chapters falls through to the queue, so a book of several parts
@@ -844,6 +854,7 @@ class PlayerController(
     fun previous(restartFirst: Boolean = true) {
         val state = _state.value
         if (state.order.isEmpty()) return
+        wake()
 
         // More than three seconds in, the first press starts the track over. The
         // second press is then inside those three seconds and goes back for
@@ -888,6 +899,7 @@ class PlayerController(
         }
         pushHistory()
         resetListening()
+        wake()
         exoPlayer.seekTo(chapter.part, ms)
         exoPlayer.playWhenReady = true
         startTicker()
@@ -898,6 +910,7 @@ class PlayerController(
         if (orderIndex !in state.order.indices) return
         pushHistory()
         resetListening()
+        wake()
         exoPlayer.seekTo(orderIndex, 0)
         exoPlayer.playWhenReady = true
         startTicker()
