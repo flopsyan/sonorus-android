@@ -39,7 +39,7 @@ class ErrorsTest {
     @Test
     fun `a full phone is not a missing server`() {
         val full = IOException("write failed: ENOSPC (No space left on device)")
-        assertEquals("Auf dem Telefon ist kein Speicherplatz mehr frei.", errorMessage(full, noNetwork = false))
+        assertEquals("Auf dem Gerät ist kein Speicherplatz mehr frei.", errorMessage(full, noNetwork = false))
     }
 
     @Test
@@ -65,11 +65,11 @@ class ErrorsTest {
     fun `a song that will not play says why`() {
         assertEquals("Die Datei fehlt auf dem Server.", playbackMessage(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 404))
         assertEquals(
-            "Dieses Format kann das Telefon nicht abspielen.",
+            "Dieses Format kann das Gerät nicht abspielen.",
             playbackMessage(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, null),
         )
         assertEquals(
-            "Die heruntergeladene Datei fehlt auf dem Telefon.",
+            "Die heruntergeladene Datei fehlt auf dem Gerät.",
             playbackMessage(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND, null),
         )
     }
@@ -77,15 +77,15 @@ class ErrorsTest {
     @Test
     fun `a video that will not play names the track whose decoder gave up`() {
         assertEquals(
-            "Der Ton (Dolby Digital+) lässt sich auf diesem Telefon nicht abspielen.",
+            "Der Ton (Dolby Digital+) lässt sich auf diesem Gerät nicht abspielen.",
             videoFailureMessage(PlaybackException.ERROR_CODE_DECODING_FAILED, null, "audio/eac3-joc"),
         )
         assertEquals(
-            "Das Bild (HEVC) lässt sich auf diesem Telefon nicht abspielen.",
+            "Das Bild (HEVC) lässt sich auf diesem Gerät nicht abspielen.",
             videoFailureMessage(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, null, "video/hevc"),
         )
         assertEquals(
-            "Der Ton (MPEG) lässt sich auf diesem Telefon nicht abspielen.",
+            "Der Ton (MPEG) lässt sich auf diesem Gerät nicht abspielen.",
             videoFailureMessage(PlaybackException.ERROR_CODE_DECODING_FAILED, null, "audio/mpeg"),
         )
         // Not a decoder: the general reason, as for a song.

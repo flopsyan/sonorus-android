@@ -54,7 +54,7 @@ fun errorMessage(
         if (error.message.orEmpty().contains("CLEARTEXT")) "Sonorus braucht eine https-Adresse." else NO_SERVER
     is IOException -> when {
         // Android's errno text, e.g. "write failed: ENOSPC (No space left on device)".
-        error.message.orEmpty().contains("ENOSPC") -> "Auf dem Telefon ist kein Speicherplatz mehr frei."
+        error.message.orEmpty().contains("ENOSPC") -> "Auf dem Gerät ist kein Speicherplatz mehr frei."
         noNetwork -> NO_NETWORK
         else -> NO_SERVER
     }
@@ -66,12 +66,12 @@ fun playbackMessage(errorCode: Int, httpStatus: Int?): String = when {
     httpStatus == 404 -> "Die Datei fehlt auf dem Server."
     httpStatus != null -> statusMessage(httpStatus)
     else -> when (errorCode) {
-        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Die heruntergeladene Datei fehlt auf dem Telefon."
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Die heruntergeladene Datei fehlt auf dem Gerät."
         PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "Kein Zugriff auf die Datei."
         PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-        -> "Dieses Format kann das Telefon nicht abspielen."
+        -> "Dieses Format kann das Gerät nicht abspielen."
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
         PlaybackException.ERROR_CODE_DECODING_FAILED,
         -> "Die Datei ist beschädigt oder unvollständig."
@@ -102,5 +102,5 @@ fun videoFailureMessage(errorCode: Int, httpStatus: Int?, failedMime: String?): 
     }
     if (track == null || failedMime == null) return playbackMessage(errorCode, httpStatus)
     val codec = CODEC_NAMES[failedMime] ?: failedMime.substringAfter('/').uppercase()
-    return "$track ($codec) lässt sich auf diesem Telefon nicht abspielen."
+    return "$track ($codec) lässt sich auf diesem Gerät nicht abspielen."
 }
