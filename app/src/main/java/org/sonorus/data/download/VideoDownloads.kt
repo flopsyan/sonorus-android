@@ -400,9 +400,10 @@ class VideoDownloads(
             .build()
         val call = api.client.newCall(request)
         this.call = call
+        val sentCookie = api.sessionCookie
         call.execute().use { response ->
             if (response.code == 401 && retry) {
-                api.relogin()
+                api.relogin(sentCookie)
                 return stream(url, part, retry = false)
             }
             if (response.code == 416) {

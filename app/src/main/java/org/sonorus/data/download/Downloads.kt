@@ -690,9 +690,10 @@ class Downloads(
 
         val call = api.client.newCall(request)
         this.call = call
+        val sentCookie = api.sessionCookie
         return call.execute().use { response ->
             if (response.code == 401 && retry) {
-                api.relogin()
+                api.relogin(sentCookie)
                 return stream(track, part, quality, retry = false)
             }
             // 416 means the part file is at least as long as the whole file -

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
+import okhttp3.Cookie
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -48,6 +49,13 @@ internal val ApiJson = Json {
     coerceInputValues = true
     explicitNulls = false
 }
+
+/**
+ * Whether a 401 calls for a login. Not when another call has logged in since this one was sent,
+ * and not with a password the server has already refused: each try counts towards its lockout.
+ */
+internal fun reloginNeeded(sentCookie: String, currentCookie: String, password: String, refused: String?): Boolean =
+    sentCookie == currentCookie && password.isNotEmpty() && password != refused
 
 class SonorusApi(private val session: Session) {
 
@@ -122,7 +130,12 @@ class SonorusApi(private val session: Session) {
 
         noRedirects.newCall(request).execute().use { res ->
             when {
-                res.isRedirect -> Unit
+                // Only the redirect that carries the session: an http-to-https or proxy redirect is not a login.
+                res.isRedirect && Cookie.parseAll(res.request.url, res.headers).any(session.cookieJar::isSession) -> Unit
+                res.isRedirect -> throw ApiException(
+                    "bad_url",
+                    "Der Server hat auf eine andere Adresse umgeleitet - stimmt die Server-Adresse?",
+                )
                 res.code == 401 -> throw ApiException("bad_login", "Benutzername oder Passwort falsch.")
                 res.code == 429 -> throw ApiException("blocked", "Zu viele Fehlversuche. Bitte kurz warten.")
                 // The setup page redirects here when no account exists yet.
@@ -131,7 +144,11 @@ class SonorusApi(private val session: Session) {
             }
         }
         session.store(base, user, pass)
+        refusedPassword = null
     }
+
+    /** The session a request is about to carry; hand it to [relogin] if that request comes back 401. */
+    val sessionCookie: String get() = session.cookieJar.value
 
     /**
      * Logs in again with the credentials already stored, and lets ten callers
@@ -141,9 +158,21 @@ class SonorusApi(private val session: Session) {
      * directly - it streams a file rather than parsing a body - so it needs the
      * same recovery in a form it can use.
      */
-    suspend fun relogin() {
-        loginLock.withLock { login(session.serverUrl, session.username, session.password) }
+    suspend fun relogin(sentCookie: String = session.cookieJar.value) {
+        loginLock.withLock {
+            if (!reloginNeeded(sentCookie, session.cookieJar.value, session.password, refusedPassword)) return
+            try {
+                login(session.serverUrl, session.username, session.password)
+            } catch (error: ApiException) {
+                if (error.code == "bad_login") refusedPassword = session.password
+                throw error
+            }
+        }
     }
+
+    /** The password the server last refused; not tried again until another one is stored. */
+    @Volatile
+    private var refusedPassword: String? = null
 
     suspend fun logout() = withContext(Dispatchers.IO) {
         runCatching {
@@ -179,6 +208,7 @@ class SonorusApi(private val session: Session) {
      */
     private suspend fun call(request: Request, retry: Boolean = true): JsonElement =
         withContext(Dispatchers.IO) {
+            val sentCookie = session.cookieJar.value
             val answer = client.newCall(request).execute().use { res ->
                 Answer(res.body?.string().orEmpty(), res.code, res.isSuccessful)
             }
@@ -186,10 +216,8 @@ class SonorusApi(private val session: Session) {
             val status = answer.status
             val ok = answer.ok
 
-            if (status == 401 && retry && session.password.isNotEmpty()) {
-                loginLock.withLock {
-                    login(session.serverUrl, session.username, session.password)
-                }
+            if (status == 401 && retry && session.password.isNotEmpty() && session.password != refusedPassword) {
+                relogin(sentCookie)
                 return@withContext call(request.newBuilder().build(), retry = false)
             }
 
@@ -615,14 +643,17 @@ class SonorusApi(private val session: Session) {
         avatar: String,
         currentPassword: String = "",
         newPassword: String = "",
-    ): ProfileResponse = put("/api/profile", buildJsonObject {
+    ): ProfileResponse = put<ProfileResponse>("/api/profile", buildJsonObject {
         put("displayName", displayName)
         put("avatar", avatar)
         if (newPassword.isNotEmpty()) {
             put("currentPassword", currentPassword)
             put("newPassword", newPassword)
         }
-    })
+    }).also {
+        // The old one would fail the next re-login, and ten of those lock the address out.
+        if (newPassword.isNotEmpty()) session.store(session.serverUrl, session.username, newPassword)
+    }
 
     // --- Statistics ---------------------------------------------------------------
     //

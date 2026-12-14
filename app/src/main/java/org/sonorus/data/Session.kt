@@ -112,6 +112,12 @@ class Session(context: Context) {
 
         val hasCookie: Boolean
             get() = cookie != null || prefs.getString(KEY_COOKIE, "").orEmpty().isNotEmpty()
+
+        /** The session as it stands, so a failed call can tell whether someone has logged in since. */
+        val value: String
+            get() = cookie?.value ?: prefs.getString(KEY_COOKIE, "").orEmpty()
+
+        fun isSession(c: Cookie): Boolean = c.name == COOKIE_NAME && c.value.isNotEmpty()
     }
 
     private companion object {
