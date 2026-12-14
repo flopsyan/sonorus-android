@@ -1,7 +1,9 @@
 package org.sonorus.data.download
 
+import org.sonorus.data.ApiException
 import org.sonorus.data.Library
 import org.sonorus.data.model.Track
+import kotlinx.coroutines.CancellationException
 
 /**
  * The two things a reconcile does to the phone.
@@ -90,7 +92,17 @@ class DownloadSync(
     }
 
     private suspend fun reconcileOne(collection: OfflineCollection): Change {
-        val fresh = runCatching { fetch(collection) }.getOrNull() ?: return Change()
+        val fresh = try {
+            fetch(collection)
+        } catch (error: ApiException) {
+            // Deleted on the server: kept, it came back offline for good. A list made offline has no server id yet.
+            if (error.code == "not_found" && collection.id > 0) return applyGone(store, downloads, collection)
+            null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            null
+        } ?: return Change()
         return apply(fresh.collection, fresh.tracks)
     }
 
@@ -186,6 +198,17 @@ internal fun applyReconcile(
     }
     for (id in plan.delete) downloads.remove(id)
     return DownloadSync.Change(added = plan.add.size, removed = plan.delete.size)
+}
+
+/** A collection the server no longer has: forgotten, and its songs go unless something else holds them. */
+internal fun applyGone(store: DownloadStore, downloads: DownloadTarget, collection: OfflineCollection): DownloadSync.Change {
+    if (store.collections.none { it.key == collection.key }) return DownloadSync.Change()
+    val elsewhere = store.heldBy(exceptKey = collection.key)
+    val going = collection.trackIds.filter { it !in elsewhere }.distinct()
+    val removed = going.count { store.isDownloaded(it) }
+    store.forgetCollection(collection.key)
+    for (id in going) downloads.remove(id)
+    return DownloadSync.Change(removed = removed)
 }
 
 /**

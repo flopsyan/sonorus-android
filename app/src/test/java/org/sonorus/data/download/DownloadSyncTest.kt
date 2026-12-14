@@ -203,4 +203,19 @@ class DownloadSyncTest {
         assertEquals("the one the index never heard of", listOf(4), target.added)
         assertEquals("3 left and nothing holds it; 2 was fetched by hand", listOf(3), target.removed)
     }
+
+    @Test
+    fun `a playlist deleted on the server lets its songs go unless held elsewhere`() {
+        store.put(DownloadedTrack(track = part(1), file = "1.flac", bytes = 1, at = ""))
+        store.put(DownloadedTrack(track = part(2), file = "2.flac", bytes = 1, at = ""))
+        val gone = OfflineCollection(kind = "playlist", id = 4, name = "Weg", trackIds = listOf(1, 2, 3))
+        store.rememberCollection(gone)
+        store.rememberCollection(OfflineCollection(kind = "playlist", id = 5, name = "Bleibt", trackIds = listOf(2)))
+
+        val change = applyGone(store, target, gone)
+
+        assertEquals(listOf(1, 3), target.removed)
+        assertEquals(DownloadSync.Change(removed = 1), change)
+        assertNull(store.collectionOf("playlist", listOf(4)))
+    }
 }
