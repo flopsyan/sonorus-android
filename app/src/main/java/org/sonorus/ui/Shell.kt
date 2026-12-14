@@ -472,7 +472,7 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
     duplicate?.let { d ->
         ConfirmDialog(
             title = "Schon in der Playlist",
-            message = "Der Song ist schon in \"${d.playlistName}\".",
+            message = "Der Song ist schon in „${d.playlistName}“.",
             confirmLabel = "Nochmal hinzufügen",
             danger = false,
             onDismiss = { vm.cancelAddAgain() },
@@ -907,7 +907,7 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
     deleting?.let { p ->
         ConfirmDialog(
             title = "Playlist löschen",
-            message = "\"${p.name}\" wird endgültig gelöscht. Die Songs selbst bleiben erhalten.",
+            message = "„${p.name}“ wird endgültig gelöscht. Die Songs selbst bleiben erhalten.",
             onDismiss = { deleting = null },
             onConfirm = { deleting = null; vm.deletePlaylist(p.id) },
         )
@@ -953,7 +953,7 @@ private fun PlaylistLibrary(vm: AppViewModel, data: Bootstrap, onGo: (String) ->
         ConfirmDialog(
             title = "Ordner löschen",
             // Worth saying out loud, because it is not what "delete" usually means.
-            message = "\"$name\" wird gelöscht. Die Playlists darin bleiben erhalten und rücken nach oben.",
+            message = "„$name“ wird gelöscht. Die Playlists darin bleiben erhalten und rücken nach oben.",
             onDismiss = { deletingFolder = null },
             onConfirm = { deletingFolder = null; vm.deleteFolder(id) },
         )

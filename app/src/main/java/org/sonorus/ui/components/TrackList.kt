@@ -188,7 +188,7 @@ fun TrackList(
         if (holders.isEmpty()) {
             ConfirmDialog(
                 title = "Download entfernen",
-                message = "\"${track.title}\" wird vom Gerät gelöscht und ist ohne " +
+                message = "„${track.title}“ wird vom Gerät gelöscht und ist ohne " +
                     "Verbindung nicht mehr da.",
                 confirmLabel = "Entfernen",
                 onDismiss = { removing = null },

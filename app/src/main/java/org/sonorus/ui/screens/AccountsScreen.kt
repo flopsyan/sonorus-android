@@ -164,7 +164,7 @@ fun AccountsScreen(vm: AppViewModel) {
                     runCatching { vm.api.createUser(name, pass, display, admin) }
                         .onSuccess {
                             users = it.users
-                            vm.say("Konto \"$name\" angelegt.")
+                            vm.say("Konto „$name“ angelegt.")
                         }
                         .onFailure { vm.say(vm.message(it), true) }
                 }
@@ -174,7 +174,7 @@ fun AccountsScreen(vm: AppViewModel) {
     deleting?.let { user ->
         ConfirmDialog(
             title = "Konto löschen",
-            message = "\"${user.displayName.ifEmpty { user.username }}\" wird endgültig gelöscht, " +
+            message = "„${user.displayName.ifEmpty { user.username }}“ wird endgültig gelöscht, " +
                 "mit allen Playlists, Bewertungen und dem Verlauf. Das lässt sich nicht rückgängig machen.",
             onDismiss = { deleting = null },
             onConfirm = {

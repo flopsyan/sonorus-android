@@ -298,7 +298,7 @@ private fun EbookDownload(vm: AppViewModel, book: Ebook) {
     if (confirmingRemove) {
         ConfirmDialog(
             title = "Download entfernen",
-            message = "\"${book.title}\" wird vom Gerät gelöscht. Ohne Verbindung zum " +
+            message = "„${book.title}“ wird vom Gerät gelöscht. Ohne Verbindung zum " +
                 "Server lässt sich das Buch dann nicht mehr lesen.",
             confirmLabel = "Entfernen",
             onDismiss = { confirmingRemove = false },

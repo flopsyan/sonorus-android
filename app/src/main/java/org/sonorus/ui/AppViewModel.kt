@@ -737,12 +737,12 @@ class AppViewModel : ViewModel() {
 
     fun downloadEbook(book: org.sonorus.data.model.Ebook) {
         app.ebookDownloads.download(book)
-        say("\"${book.title}\" wird heruntergeladen.")
+        say("„${book.title}“ wird heruntergeladen.")
     }
 
     fun removeEbookDownload(book: org.sonorus.data.model.Ebook) {
         app.ebookDownloads.remove(book.id)
-        say("\"${book.title}\" ist nicht mehr auf dem Gerät.")
+        say("„${book.title}“ ist nicht mehr auf dem Gerät.")
     }
 
     /** The measured page counts of a book, if this phone still has them. */
@@ -1221,7 +1221,7 @@ class AppViewModel : ViewModel() {
     }
 
     private fun addedToPlaylist(playlistId: Int, playlistName: String) {
-        say("Zu \"$playlistName\" hinzugefügt.")
+        say("Zu „$playlistName“ hinzugefügt.")
         refreshQuietly()
         playlistChanged(playlistId)
     }
@@ -1424,10 +1424,10 @@ class AppViewModel : ViewModel() {
         if (lib.offline.value) {
             createLocalPlaylist(name, folderId)
             then?.invoke()
-            say("Playlist \"$name\" angelegt - wird nachgetragen.")
+            say("Playlist „$name“ angelegt - wird nachgetragen.")
             return
         }
-        withTree(onDone = { then?.invoke(); say("Playlist \"$name\" angelegt.") }) {
+        withTree(onDone = { then?.invoke(); say("Playlist „$name“ angelegt.") }) {
             api.createPlaylist(name, folderId)
         }
     }
@@ -1471,7 +1471,7 @@ class AppViewModel : ViewModel() {
                 if (id != null) api.addToPlaylist(id, listOf(track.id))
                 created
             }.onSuccess {
-                say("Zu \"$name\" hinzugefügt.")
+                say("Zu „$name“ hinzugefügt.")
                 refreshQuietly()
             }.onFailure { say(message(it), true) }
         }
@@ -1541,10 +1541,10 @@ class AppViewModel : ViewModel() {
             downloads.store.updateTree { TreeEdits.addFolder(it, id, name) }
             countWaiting()
             refreshQuietly()
-            say("Ordner \"$name\" angelegt - wird nachgetragen.")
+            say("Ordner „$name“ angelegt - wird nachgetragen.")
             return
         }
-        withTree({ say("Ordner \"$name\" angelegt.") }) { api.createFolder(name) }
+        withTree({ say("Ordner „$name“ angelegt.") }) { api.createFolder(name) }
     }
 
     fun renameFolder(id: Int, name: String) {
@@ -1633,8 +1633,8 @@ class AppViewModel : ViewModel() {
         applyOfflineCount(playlistId)
         countWaiting()
         say(
-            if (queued) "Zu \"$playlistName\" hinzugefügt - wird nachgetragen."
-            else "Zu \"$playlistName\" hinzugefügt."
+            if (queued) "Zu „$playlistName“ hinzugefügt - wird nachgetragen."
+            else "Zu „$playlistName“ hinzugefügt."
         )
     }
 

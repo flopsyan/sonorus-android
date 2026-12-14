@@ -599,7 +599,7 @@ private fun EpisodeDownload(vm: AppViewModel, episode: Track) {
     if (removing) {
         ConfirmDialog(
             title = "Download entfernen",
-            message = "\"${episode.title}\" wird vom Gerät gelöscht und ist ohne " +
+            message = "„${episode.title}“ wird vom Gerät gelöscht und ist ohne " +
                 "Verbindung nicht mehr da.",
             confirmLabel = "Entfernen",
             onDismiss = { removing = false },
