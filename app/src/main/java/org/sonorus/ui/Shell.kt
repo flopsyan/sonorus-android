@@ -345,6 +345,12 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
                         listsOpen = listsOpen,
                         spokenOpen = spokenOpen,
                         onGo = { target ->
+                            // The tab we are already in goes back to its root: restoring its saved
+                            // stack would bring back the page on top, so the tap changed nothing.
+                            if (nav.currentBackStack.value.any { it.destination.route == target }) {
+                                nav.popBackStack(target, inclusive = false)
+                                return@BottomTabs
+                            }
                             // A tab is a place, not a step: switching between
                             // them must not pile up a back stack.
                             nav.navigate(target) {
