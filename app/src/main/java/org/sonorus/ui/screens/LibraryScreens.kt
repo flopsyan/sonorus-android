@@ -55,6 +55,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,7 +174,7 @@ fun TracksScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     // more either.
     val load = rememberLoad("tracks", sort, dir) { vm.lib.tracks(sort = sort, dir = dir) }
     val player by vm.player.state.collectAsState()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
 
     LoadBox(load, skeleton = { TrackListSkeleton() }) { data ->
         val tracks = remember(data.tracks, query) {
@@ -187,7 +188,8 @@ fun TracksScreen(vm: AppViewModel, onGo: (String) -> Unit) {
             // about *which* list it is, the same call the web app makes by
             // taking the path without its query.
             currentFromHere = player.sourceKey == Routes.TRACKS,
-            actions = trackActions(vm, data.tracks, "Alle Songs", Routes.TRACKS, onGo),
+            // The list on screen, or a row of a search plays the song at its index in the whole library.
+            actions = trackActions(vm, tracks, "Alle Songs", Routes.TRACKS, onGo),
             showAlbum = true,
             header = {
                 Column {
@@ -518,7 +520,7 @@ internal fun SortRow(
 @Composable
 fun ArtistsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     val load = rememberLoad("artists") { vm.lib.artists() }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     LoadBox(load, skeleton = { CardGridSkeleton(round = true) }) { data ->
         if (data.artists.isEmpty()) return@LoadBox EmptyNote("Noch keine Interpreten.")
         val artists = remember(data.artists, query) {
@@ -605,7 +607,7 @@ fun AlbumsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     var sort by remember { mutableStateOf(vm.prefs.albumSort.key) }
     var dir by remember { mutableStateOf(vm.prefs.albumSort.dir) }
     val load = rememberLoad("albums", sort, dir) { vm.lib.albums(sort = sort, dir = dir) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
 
     LoadBox(load, skeleton = { CardGridSkeleton() }) { data ->
         val albums = remember(data.albums, query) {
@@ -628,7 +630,9 @@ fun AlbumsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                 dir = direction
                 vm.saveSort("albumSort", SortPref(key, direction))
             }
-            if (albums.isEmpty()) return@Column EmptyNote("Nichts gefunden.")
+            if (albums.isEmpty()) {
+                return@Column EmptyNote(if (query.isBlank()) "Noch keine Alben." else "Nichts gefunden.")
+            }
             val labelOf: (Album) -> String = { album ->
                 when (sort) {
                     "title" -> scrollLabel(album.title)
@@ -902,7 +906,7 @@ fun StarsScreen(vm: AppViewModel, values: List<Int>, onGo: (String) -> Unit) {
 @Composable
 fun SearchScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     val colors = SonorusTheme.colors
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     // Opening the search means wanting to type. The field takes the focus and
     // brings the keyboard with it, rather than asking for a second tap on the
     // only thing on the screen.
@@ -942,7 +946,7 @@ fun SearchScreen(vm: AppViewModel, onGo: (String) -> Unit) {
         when {
             query.isBlank() -> EmptyNote("Wonach suchst du?")
             data == null && load.loading -> Loading()
-            data == null -> EmptyNote("Nichts gefunden.")
+            data == null -> EmptyNote(load.error ?: "Nichts gefunden.")
             else -> {
                 if (data.tracks.isEmpty() && data.artists.isEmpty() && data.albums.isEmpty() &&
                     data.movies.isEmpty() && data.shows.isEmpty()

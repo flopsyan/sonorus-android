@@ -124,6 +124,7 @@ fun TrackList(
     // Measured off this list, so an album keeps the narrow column and "Alle
     // Songs" gets one wide enough for its four- and five-digit numbers.
     val indexWidth = indexColumnWidth(tracks.size)
+    val keys = remember(tracks) { rowKeys(tracks) }
 
     Box(Modifier.fillMaxWidth()) {
     LazyColumn(modifier.fillMaxWidth(), state = listState, contentPadding = contentPadding) {
@@ -134,7 +135,7 @@ fun TrackList(
         if (tracks.isEmpty() && emptyNote != null) {
             item { EmptyNote(emptyNote) }
         }
-        itemsIndexed(tracks, key = { i, t -> t.itemId ?: (t.id.toLong() * 100000 + i) }) { index, track ->
+        itemsIndexed(tracks, key = { i, _ -> keys[i] }) { index, track ->
             TrackRow(
                 track = track,
                 index = if (numbered) index + 1 else null,
@@ -194,6 +195,18 @@ fun TrackList(
                 actions.onRemoveDownload(track)
             }
         }
+    }
+}
+
+/**
+ * Row keys: the playlist entry where there is one, else song and place. A song held twice by an
+ * offline playlist is one stored row with one entry id, and a key seen twice crashes the list.
+ */
+internal fun rowKeys(tracks: List<Track>): List<Any> {
+    val seen = HashSet<Any>()
+    return tracks.mapIndexed { i, t ->
+        val own: Any = t.itemId ?: (t.id.toLong() * 100000 + i)
+        if (seen.add(own)) own else "row-$i"
     }
 }
 
