@@ -180,7 +180,9 @@ class SonorusApi(private val session: Session) {
                 .url(session.serverUrl + "/logout")
                 .post(FormBody.Builder().build())
                 .build()
-            client.newBuilder().followRedirects(false).build().newCall(request).execute().close()
+            // The server only clears the cookie, so the button need not wait out a dead connection.
+            client.newBuilder().followRedirects(false).callTimeout(2, TimeUnit.SECONDS).build()
+                .newCall(request).execute().close()
         }
         session.clear()
     }

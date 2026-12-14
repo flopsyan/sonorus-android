@@ -1,16 +1,20 @@
 package org.sonorus.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material3.Icon
@@ -47,55 +51,57 @@ fun OfflineScreen(
     onSignOut: () -> Unit,
 ) {
     val colors = SonorusTheme.colors
-    Column(
-        Modifier
-            .fillMaxSize()
-            .systemBarsPadding()
-            .padding(horizontal = 28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(
-            Icons.Filled.CloudOff,
-            contentDescription = null,
-            tint = colors.textFaint,
-            modifier = Modifier.size(56.dp),
-        )
-        Spacer(Modifier.height(20.dp))
-        RackLabelText("Keine Verbindung")
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Sonorus ist gerade nicht erreichbar, und auf diesem Gerät liegt noch " +
-                "keine Musik. Sobald es wieder Verbindung gibt, ist alles wie vorher - " +
-                "du bist weiterhin angemeldet.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textDim,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 420.dp),
-        )
-        if (message.isNotEmpty()) {
+    // Scrolls, or in landscape "Abmelden" was pushed off the screen.
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = 28.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                Icons.Filled.CloudOff,
+                contentDescription = null,
+                tint = colors.textFaint,
+                modifier = Modifier.size(56.dp),
+            )
+            Spacer(Modifier.height(20.dp))
+            RackLabelText("Keine Verbindung")
             Spacer(Modifier.height(10.dp))
             Text(
-                message,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textFaint,
+                "Sonorus ist nicht erreichbar und hier liegt noch nichts - du bleibst angemeldet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textDim,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.widthIn(max = 420.dp),
             )
+            if (message.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textFaint,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = 420.dp),
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SonorusButton("Erneut versuchen", primary = true, onClick = onRetry)
+            }
+            Spacer(Modifier.height(36.dp))
+            Text(
+                "Willst du zu einem anderen Server?",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textFaint,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            SonorusButton("Abmelden", danger = true, onClick = onSignOut)
         }
-        Spacer(Modifier.height(24.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SonorusButton("Erneut versuchen", primary = true, onClick = onRetry)
-        }
-        Spacer(Modifier.height(36.dp))
-        Text(
-            "Willst du zu einem anderen Server?",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.textFaint,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(8.dp))
-        SonorusButton("Abmelden", danger = true, onClick = onSignOut)
     }
 }
