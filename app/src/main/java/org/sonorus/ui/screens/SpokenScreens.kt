@@ -134,13 +134,8 @@ fun PodcastsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
             // Offline this page is the downloads and nothing else, so an empty
             // one is not a server without podcasts - it is a phone without any.
             return@LoadBox EmptyNote(
-                if (offline) {
-                    "Offline stehen hier nur heruntergeladene Folgen, und es ist noch " +
-                        "keine da. Online steht neben jeder Folge ein Download-Pfeil."
-                } else {
-                    "Noch keine Podcasts. Sonorus liest sie aus dem Ordner, den der Server " +
-                        "unter PODCAST_DIR eingehängt hat - ein Unterordner je Sendung."
-                }
+                if (offline) "Offline stehen hier nur heruntergeladene Folgen, noch ist keine da."
+                else "Auf dem Server liegen noch keine Podcasts."
             )
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -251,13 +246,8 @@ fun SpokenScreen(vm: AppViewModel, base: String, onGo: (String) -> Unit) {
     LoadBox(load, skeleton = { CardGridSkeleton() }) { data ->
         if (data.authors.isEmpty()) {
             return@LoadBox EmptyNote(
-                if (offline) {
-                    "Offline stehen hier nur heruntergeladene ${words.plural}, und es ist " +
-                        "noch keins da. Online steht auf jeder Seite ein Download-Pfeil."
-                } else {
-                    "Noch keine ${words.plural}. Sonorus liest sie aus dem Ordner, den der Server " +
-                        "eingehängt hat - ein Ordner je Autor, darin ein Ordner je ${words.label}."
-                }
+                if (offline) "Offline stehen hier nur heruntergeladene ${words.plural}, noch ist keins da."
+                else "Auf dem Server liegen noch keine ${words.plural}."
             )
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -310,7 +300,6 @@ fun SpokenAuthorScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -
                     round = true,
                     // Nothing to press play on: an author is a shelf, and which
                     // book to open is the listener's choice.
-                    onPlay = { author.books.firstOrNull()?.let { onGo(Routes.book(base, it.id)) } },
                     onEdit = { editing = true },
                 )
             }
@@ -318,7 +307,8 @@ fun SpokenAuthorScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -
             items(author.books, key = { it.id }) { book ->
                 SpokenRow(
                     title = book.title,
-                    subtitle = bookSub(book),
+                    // The author is the page's title already.
+                    subtitle = bookSub(book).removePrefix("${book.author} · "),
                     meta = Fmt.durationRack(book.duration),
                     coverUrl = vm.coverUrl(book.cover),
                 ) { onGo(Routes.book(base, book.id)) }
@@ -341,6 +331,7 @@ fun BookScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -> Unit) 
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    val offline = LocalOffline.current
 
     LoadBox(load, skeleton = { DetailSkeleton() }) { data ->
         val book = data.book
@@ -412,7 +403,8 @@ fun BookScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -> Unit) 
             if (book.started && !book.finished) {
                 item { BookProgress(book) }
             }
-            item {
+            // The server is asked directly, so offline the button would only fail.
+            if (!offline) item {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -579,7 +571,7 @@ private fun EpisodeRow(vm: AppViewModel, episode: Track, running: Boolean, onCli
             }
         }
         EpisodeDownload(vm, episode)
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(4.dp))
     }
 }
 
@@ -615,7 +607,7 @@ private fun EpisodeDownload(vm: AppViewModel, episode: Track) {
         )
     }
 
-    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         if (fetching) {
             // Queued, or running but not yet weighed: there is nothing honest
             // to draw, so it sweeps rather than claiming zero.
@@ -645,7 +637,7 @@ private fun EpisodeDownload(vm: AppViewModel, episode: Track) {
                     else -> vm.download(listOf(episode), DownloadWords.EPISODES)
                 }
             },
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Icon(
                 when {
@@ -656,7 +648,7 @@ private fun EpisodeDownload(vm: AppViewModel, episode: Track) {
                 when {
                     fetching -> "Download abbrechen"
                     status == DownloadStatus.DONE -> "Heruntergeladen - antippen zum Entfernen"
-                    status == DownloadStatus.FAILED -> "Fehlgeschlagen - noch einmal versuchen"
+                    status == DownloadStatus.FAILED -> "Fehlgeschlagen - erneut versuchen"
                     else -> "Folge herunterladen"
                 },
                 tint = when (status) {
