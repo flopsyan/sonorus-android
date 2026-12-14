@@ -674,7 +674,7 @@ fun SharedTransitionScope.FullPlayer(
                                             DownloadStatus.DONE -> "Download entfernen"
                                             DownloadStatus.RUNNING,
                                             DownloadStatus.QUEUED -> "Download abbrechen"
-                                            DownloadStatus.FAILED -> "Download erneut versuchen"
+                                            DownloadStatus.FAILED -> "Fehlgeschlagen - erneut versuchen"
                                             else -> "Herunterladen"
                                         },
                                         tint = when (downloadStatus) {

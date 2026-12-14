@@ -221,7 +221,7 @@ fun HeldDownloadDialog(holders: List<String>, onDismiss: () -> Unit, onDelete: (
     ConfirmDialog(
         title = "Download entfernen",
         message = "Hängt noch in: ${holders.joinToString(", ")}.",
-        confirmLabel = "Trotzdem löschen",
+        confirmLabel = "Trotzdem entfernen",
         dismissLabel = "Behalten",
         onDismiss = onDismiss,
         onConfirm = onDelete,
@@ -328,7 +328,7 @@ fun TrackMenu(
                     DownloadStatus.QUEUED -> MenuItem(Icons.Filled.Close, "Download abbrechen") {
                         onDismiss(); actions.onCancelDownload(track)
                     }
-                    DownloadStatus.FAILED -> MenuItem(Icons.Filled.Download, "Download erneut versuchen") {
+                    DownloadStatus.FAILED -> MenuItem(Icons.Filled.Download, "Fehlgeschlagen - erneut versuchen") {
                         onDismiss(); actions.onDownload(track)
                     }
                     DownloadStatus.NONE -> MenuItem(Icons.Filled.Download, "Herunterladen") {

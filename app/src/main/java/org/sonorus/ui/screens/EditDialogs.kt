@@ -65,7 +65,7 @@ fun EditAlbumDialog(vm: AppViewModel, album: Album, onDismiss: () -> Unit, onSav
     SonorusDialog(
         title = "Album bearbeiten",
         onDismiss = onDismiss,
-        confirmLabel = if (busy) "Speichert …" else "Speichern",
+        confirmLabel = if (busy) "Wird gespeichert …" else "Speichern",
         confirmEnabled = !busy,
         onConfirm = {
             busy = true
@@ -136,7 +136,7 @@ fun EditSingleDialog(vm: AppViewModel, track: Track, onDismiss: () -> Unit, onSa
     SonorusDialog(
         title = "Single bearbeiten",
         onDismiss = onDismiss,
-        confirmLabel = if (busy) "Speichert …" else "Speichern",
+        confirmLabel = if (busy) "Wird gespeichert …" else "Speichern",
         confirmEnabled = !busy,
         onConfirm = {
             busy = true
@@ -206,7 +206,7 @@ fun EditArtistDialog(
     SonorusDialog(
         title = "Interpret bearbeiten",
         onDismiss = onDismiss,
-        confirmLabel = if (busy) "Speichert …" else "Speichern",
+        confirmLabel = if (busy) "Wird gespeichert …" else "Speichern",
         confirmEnabled = !busy && cover.changed,
         onConfirm = {
             busy = true
@@ -265,7 +265,7 @@ fun EditAuthorDialog(
     SonorusDialog(
         title = "Autor bearbeiten",
         onDismiss = onDismiss,
-        confirmLabel = if (busy) "Speichert …" else "Speichern",
+        confirmLabel = if (busy) "Wird gespeichert …" else "Speichern",
         confirmEnabled = !busy && cover.changed,
         onConfirm = {
             busy = true
@@ -336,7 +336,7 @@ fun EditBookDialog(
     SonorusDialog(
         title = if (isDrama) "Hörspiel bearbeiten" else "Hörbuch bearbeiten",
         onDismiss = onDismiss,
-        confirmLabel = if (busy) "Speichert …" else "Speichern",
+        confirmLabel = if (busy) "Wird gespeichert …" else "Speichern",
         confirmEnabled = !busy,
         onConfirm = {
             busy = true

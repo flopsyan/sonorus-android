@@ -820,7 +820,7 @@ class AppViewModel : ViewModel() {
         }
         app.settings.setStreamQuality(quality)
         player.reopenAtCurrentQuality()
-        say("Streaming: ${quality.label}")
+        say("Streamen: ${quality.label}")
     }
 
     /**
