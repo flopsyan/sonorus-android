@@ -73,6 +73,13 @@ sealed interface AppPhase {
 internal fun themeOf(stored: String?): ThemeMode =
     ThemeMode.entries.firstOrNull { it.name.equals(stored, ignoreCase = true) } ?: ThemeMode.DARK
 
+/**
+ * The list a create just made, out of the tree it answered with. The newest of that name:
+ * ids only grow (AUTOINCREMENT), and the first match added the song to an older namesake.
+ */
+internal fun newestNamed(tree: PlaylistTree, name: String): Int? =
+    (tree.loose + tree.folders.flatMap { it.playlists }).filter { it.name == name }.maxOfOrNull { it.id }
+
 /** A one-off message shown in a snackbar, like the web app's toasts. */
 data class Toast(val text: String, val isError: Boolean = false, val id: Long = System.nanoTime())
 
@@ -1436,21 +1443,20 @@ class AppViewModel : ViewModel() {
      * flow where a new list is never wanted empty.
      */
     fun createPlaylistWithTrack(name: String, track: Track) {
+        // Closed now, not on the answer: the picker came back while the request ran.
+        _pendingAdd.value = null
         if (lib.offline.value) {
             val id = createLocalPlaylist(name, null)
             offlineAdd(id, track.id, name)
-            _pendingAdd.value = null
             return
         }
         viewModelScope.launch {
             runCatching {
                 val created = api.createPlaylist(name, null)
-                val id = (created.tree.loose + created.tree.folders.flatMap { it.playlists })
-                    .firstOrNull { it.name == name }?.id
+                val id = newestNamed(created.tree, name)
                 if (id != null) api.addToPlaylist(id, listOf(track.id))
                 created
             }.onSuccess {
-                _pendingAdd.value = null
                 say("Zu \"$name\" hinzugefügt.")
                 refreshQuietly()
             }.onFailure { say(message(it), true) }
