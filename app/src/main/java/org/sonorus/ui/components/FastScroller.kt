@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,13 +32,54 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.sonorus.ui.Motion
 import org.sonorus.ui.theme.SonorusTheme
 import java.text.Normalizer
+import kotlin.math.abs
+
+/** The drag of a strip whose touch is read by the box around the list; see [fastScrollInput]. */
+@Stable
+class FastScrollState {
+    internal var active = false
+    internal var dragging by mutableStateOf(false)
+    internal var jump: (Float) -> Unit = {}
+}
+
+/**
+ * The strip's drag, read on the box around the list instead of on the strip: a strip on top
+ * takes every tap under it, the rows' "Mehr" buttons included. Watched in the Initial pass and
+ * consumed only once a vertical drag starts, so a tap still reaches the row.
+ */
+fun Modifier.fastScrollInput(state: FastScrollState): Modifier = pointerInput(state) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (!state.active || down.position.x < size.width - TOUCH_WIDTH.toPx()) return@awaitEachGesture
+        var travel = 0f
+        try {
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                    .firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                if (!state.dragging) {
+                    travel += change.positionChange().y
+                    if (abs(travel) < viewConfiguration.touchSlop) continue
+                    state.dragging = true
+                }
+                change.consume()
+                state.jump(change.position.y / size.height.toFloat())
+            }
+        } finally {
+            state.dragging = false
+        }
+    }
+}
 
 /**
  * The bar down the right-hand edge of a long list, and the letter it shows
@@ -66,14 +111,18 @@ fun BoxScope.FastScroller(
     labelAt: (Int) -> String,
     /** Jump to a row. Suspending because both lazy states scroll that way. */
     onScrollTo: suspend (Int) -> Unit,
+    /** Set where the box around the list reads the drag with [fastScrollInput]. */
+    state: FastScrollState? = null,
 ) {
+    SideEffect { state?.active = itemCount >= MIN_ITEMS }
     if (itemCount < MIN_ITEMS) return
 
     val colors = SonorusTheme.colors
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    var dragging by remember { mutableStateOf(false) }
+    var ownDrag by remember { mutableStateOf(false) }
+    val dragging = state?.dragging ?: ownDrag
     var trackHeight by remember { mutableFloatStateOf(0f) }
     // Where the finger is, as a fraction of the track. While nothing is held the
     // thumb follows the list instead.
@@ -88,25 +137,31 @@ fun BoxScope.FastScroller(
         val target = (held * (itemCount - 1)).toInt().coerceIn(0, itemCount - 1)
         scope.launch { onScrollTo(target) }
     }
+    state?.jump = ::jumpTo
 
     Box(
         Modifier
             .align(Alignment.CenterEnd)
             .fillMaxHeight()
             .width(TOUCH_WIDTH)
-            .pointerInput(itemCount) {
-                trackHeight = size.height.toFloat()
-                detectVerticalDragGestures(
-                    onDragStart = { start ->
-                        dragging = true
-                        jumpTo(start.y / size.height.toFloat())
-                    },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
-                ) { change, _ ->
-                    jumpTo(change.position.y / size.height.toFloat())
+            // Measured here: a pointerInput block only starts with the first touch, which
+            // left the thumb at the top until the strip was held.
+            .onSizeChanged { trackHeight = it.height.toFloat() }
+            .then(
+                if (state != null) Modifier
+                else Modifier.pointerInput(itemCount) {
+                    detectVerticalDragGestures(
+                        onDragStart = { start ->
+                            ownDrag = true
+                            jumpTo(start.y / size.height.toFloat())
+                        },
+                        onDragEnd = { ownDrag = false },
+                        onDragCancel = { ownDrag = false },
+                    ) { change, _ ->
+                        jumpTo(change.position.y / size.height.toFloat())
+                    }
                 }
-            }
+            )
     ) {
         // The thumb. A hairline at rest so it does not compete with the rows,
         // and the accent while it is held.

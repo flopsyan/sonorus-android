@@ -128,7 +128,8 @@ fun TrackList(
     val indexWidth = indexColumnWidth(tracks.size)
     val keys = remember(tracks) { rowKeys(tracks) }
 
-    Box(Modifier.fillMaxWidth()) {
+    val scroll = remember { FastScrollState() }
+    Box(Modifier.fillMaxWidth().fastScrollInput(scroll)) {
     LazyColumn(modifier.fillMaxWidth(), state = listState, contentPadding = contentPadding) {
         if (header != null) item { header() }
         // Null where the caller says its own words instead. The Downloads
@@ -168,6 +169,7 @@ fun TrackList(
         visibleCount = listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1),
         labelAt = { tracks.getOrNull(it)?.let(labelOf).orEmpty() },
         onScrollTo = { listState.scrollToItem(it + offset) },
+        state = scroll,
     )
     }
 
