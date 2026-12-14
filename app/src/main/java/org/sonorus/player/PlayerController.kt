@@ -558,6 +558,8 @@ class PlayerController(
             if (stored == null || stored.ids.isEmpty()) return
             val tracks = runCatching { library.tracksByIds(stored.ids).tracks }.getOrNull().orEmpty()
             if (tracks.isEmpty()) return
+            // Something was put on while the songs were fetched (a tap, the car), and that wins.
+            if (_state.value.queue.isNotEmpty()) return
 
             val (order, pos, resumes) = stored.orderFor(tracks, _state.value.shuffle)
             val positionMs = if (resumes) stored.positionMs else 0
