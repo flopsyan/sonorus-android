@@ -507,7 +507,12 @@ data class PlaylistResponse(
 )
 
 @Serializable
-data class TreeResponse(val tree: PlaylistTree = PlaylistTree())
+data class TreeResponse(
+    val tree: PlaylistTree = PlaylistTree(),
+    /** What a create made, so the new id is not guessed from a name two lists may share. */
+    val playlist: Playlist? = null,
+    val folder: PlaylistFolder? = null,
+)
 
 @Serializable
 data class AddTracksResponse(

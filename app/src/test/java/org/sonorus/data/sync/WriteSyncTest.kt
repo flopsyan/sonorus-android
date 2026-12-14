@@ -3,7 +3,9 @@ package org.sonorus.data.sync
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.sonorus.data.ApiJson
 import org.sonorus.data.model.Track
+import org.sonorus.data.model.TreeResponse
 
 /** What a queued write names on the server, worked out when it is sent. */
 class WriteSyncTest {
@@ -33,5 +35,17 @@ class WriteSyncTest {
         assertNull(rowToRemove(listOf(row(1, 40)), trackId = 2, itemId = 41))
         // A dynamic playlist has no rows.
         assertNull(rowToRemove(listOf(row(2, null)), trackId = 2, itemId = 0))
+    }
+
+    @Test
+    fun `a create names the new list and folder by id`() {
+        // Two lists called "Neu": the name alone picked whichever had the higher id.
+        val playlist = ApiJson.decodeFromString(
+            TreeResponse.serializer(),
+            """{"ok":true,"playlist":{"id":12,"name":"Neu","folderId":null},"tree":{"folders":[],"loose":[{"id":30,"name":"Neu"},{"id":12,"name":"Neu"}]}}""",
+        )
+        assertEquals(12, playlist.playlist?.id)
+        val folder = ApiJson.decodeFromString(TreeResponse.serializer(), """{"ok":true,"folder":{"id":3,"name":"A"},"tree":{}}""")
+        assertEquals(3, folder.folder?.id)
     }
 }

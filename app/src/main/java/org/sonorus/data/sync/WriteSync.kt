@@ -4,6 +4,7 @@ import org.sonorus.data.ApiException
 import org.sonorus.data.SonorusApi
 import org.sonorus.data.download.DownloadStore
 import org.sonorus.data.model.Track
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -74,6 +75,31 @@ class WriteSync(
         Result(sent, dropped)
     }
 
+    /** Set while [retryStopped] waits, so a second sync does not start a second loop. */
+    private val retrying = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Tries a stopped flush again, with growing pauses, while [allowed] says the server may be asked.
+     * Without it a 502 at the moment of the sync left the queue waiting for the next offline spell.
+     */
+    suspend fun retryStopped(allowed: () -> Boolean): Result? {
+        if (!retrying.compareAndSet(false, true)) return null
+        try {
+            var attempt = 0
+            var total = Result()
+            while (true) {
+                delay(RETRY_MS[attempt.coerceAtMost(RETRY_MS.lastIndex)])
+                attempt++
+                if (!allowed()) return total.copy(stopped = true)
+                val result = flush()
+                total = Result(total.sent + result.sent, total.dropped + result.dropped, result.stopped)
+                if (!result.stopped) return total
+            }
+        } finally {
+            retrying.set(false)
+        }
+    }
+
     private suspend fun send(write: PendingWrite) {
         when (write.kind) {
             "rating" -> api.rate(write.trackId, write.stars)
@@ -84,7 +110,7 @@ class WriteSync(
 
             "playlistCreate" -> {
                 val tree = api.createPlaylist(write.name, realFolder(write.folderId))
-                val created = (tree.tree.loose + tree.tree.folders.flatMap { it.playlists })
+                val created = tree.playlist ?: (tree.tree.loose + tree.tree.folders.flatMap { it.playlists })
                     .filter { it.name == write.name }
                     .maxByOrNull { it.id }
                 if (created != null && write.playlistId < 0) {
@@ -109,7 +135,7 @@ class WriteSync(
 
             "folderCreate" -> {
                 val tree = api.createFolder(write.name)
-                val created = tree.tree.folders.filter { it.name == write.name }.maxByOrNull { it.id }
+                val created = tree.folder ?: tree.tree.folders.filter { it.name == write.name }.maxByOrNull { it.id }
                 val local = write.folderId
                 if (created != null && local != null && local < 0) pending.remapFolder(local, created.id)
             }
@@ -135,6 +161,8 @@ internal fun rowToRemove(rows: List<Track>, trackId: Int, itemId: Int): Int? {
     val own = rows.filter { it.id == trackId }.mapNotNull { it.itemId }
     return own.firstOrNull { it == itemId } ?: own.firstOrNull()
 }
+
+private val RETRY_MS = longArrayOf(30_000, 60_000, 2 * 60_000, 5 * 60_000)
 
 /**
  * The server's own error codes for "this will never work": the thing is gone,
