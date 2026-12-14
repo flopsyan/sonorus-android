@@ -44,11 +44,14 @@ fun errorMessage(
     // The server answered a shape this build does not know.
     is SerializationException -> "Die Antwort des Servers passt nicht zu dieser App-Version."
     is java.net.UnknownHostException ->
-        if (noNetwork) NO_NETWORK else "Diese Adresse gibt es nicht. Steht der Server richtig in den Einstellungen?"
+        if (noNetwork) NO_NETWORK else "Diese Adresse gibt es nicht. Stimmt die Server-Adresse?"
     is java.net.ConnectException ->
         if (noNetwork) NO_NETWORK else "Der Server nimmt keine Verbindung an. Läuft Sonorus?"
     is java.net.SocketTimeoutException -> "Der Server antwortet nicht rechtzeitig."
     is javax.net.ssl.SSLException -> "Die verschlüsselte Verbindung kam nicht zustande."
+    // OkHttp's answer when the release build's network policy refuses plain http.
+    is java.net.UnknownServiceException ->
+        if (error.message.orEmpty().contains("CLEARTEXT")) "Sonorus braucht eine https-Adresse." else NO_SERVER
     is IOException -> when {
         // Android's errno text, e.g. "write failed: ENOSPC (No space left on device)".
         error.message.orEmpty().contains("ENOSPC") -> "Auf dem Telefon ist kein Speicherplatz mehr frei."

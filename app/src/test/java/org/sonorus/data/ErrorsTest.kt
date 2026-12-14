@@ -31,6 +31,12 @@ class ErrorsTest {
     }
 
     @Test
+    fun `a refused http address asks for https`() {
+        val refused = java.net.UnknownServiceException("CLEARTEXT communication to musik.example.com not permitted by network security policy")
+        assertEquals("Sonorus braucht eine https-Adresse.", errorMessage(refused, noNetwork = false))
+    }
+
+    @Test
     fun `a full phone is not a missing server`() {
         val full = IOException("write failed: ENOSPC (No space left on device)")
         assertEquals("Auf dem Telefon ist kein Speicherplatz mehr frei.", errorMessage(full, noNetwork = false))
