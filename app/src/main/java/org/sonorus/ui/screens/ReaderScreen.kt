@@ -668,9 +668,12 @@ private fun MeasuringView(
     }
 }
 
-/** Everything a page count depends on, as one string. */
+/**
+ * Everything a page count depends on, as one string. `2/`: counts stored before reader.js
+ * measured independently of the page on screen can be short, so they are measured again.
+ */
 private fun pagesKey(style: ReaderStyle, size: Pair<Int, Int>): String =
-    "${style.font.wire}/${style.size}/${style.leading}/${style.margin}/${size.first}x${size.second}"
+    "2/${style.font.wire}/${style.size}/${style.leading}/${style.margin}/${size.first}x${size.second}"
 
 /** Lays one chapter out in [web] and answers how many pages it came to. */
 private suspend fun measureChapter(
