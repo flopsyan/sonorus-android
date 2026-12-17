@@ -351,6 +351,15 @@ class Library(
         if (offline.value) Offline.tracksByIds(store.snapshot, ids)
         else reachableAfter { api.tracksByIds(ids) }
 
+    /**
+     * The saved queue at a start. Out of the downloads when every song is on the phone: asking
+     * the server for 12,000 songs held up the home page and the first taps behind it.
+     */
+    suspend fun queueTracks(ids: List<Int>): TracksResponse {
+        val local = withContext(Dispatchers.Default) { Offline.tracksByIds(store.snapshot, ids) }
+        return if (local.tracks.size == ids.size) local else tracksByIds(ids)
+    }
+
     // --- Spoken word ----------------------------------------------------------
     // These used to say "gibt es nur online", which was the honest answer for as
     // long as a book could not be put on the phone. Since it can, they are the

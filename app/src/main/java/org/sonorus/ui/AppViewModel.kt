@@ -985,7 +985,7 @@ class AppViewModel : ViewModel() {
      * while a shuffled playlist runs leaves that playlist shuffled.
      */
     fun playCollection(tracks: List<Track>, source: String, sourceKey: String, shuffle: Boolean?) {
-        armShuffle(shuffle)
+        armShuffle(shuffle, tracks)
         player.playCollection(tracks, source, sourceKey)
     }
 
@@ -1000,14 +1000,14 @@ class AppViewModel : ViewModel() {
         sourceKey: String,
         shuffle: Boolean?,
     ) {
-        armShuffle(shuffle)
+        armShuffle(shuffle, tracks)
         player.playTracks(tracks, index, source, sourceKey)
     }
 
     /** Null is a page with no switch of its own, which leaves the player alone. */
-    private fun armShuffle(on: Boolean?) {
+    private fun armShuffle(on: Boolean?, tracks: List<Track>) {
         if (on == null || player.state.value.shuffle == on) return
-        player.setShuffle(on)
+        player.armShuffleFor(tracks, on)
         savePlayerPrefs()
     }
 

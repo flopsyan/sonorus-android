@@ -153,7 +153,8 @@ class DownloadStore(
     /** The playable file of a downloaded track, or null if it is not here. */
     fun fileOf(trackId: Int): File? {
         val entry = byId[trackId] ?: return null
-        return File(audioDir, entry.file).takeIf { it.isFile && it.length() > 0 }
+        // One stat, not two: a queue of 12,000 downloaded songs asks this for every one on the main thread.
+        return File(audioDir, entry.file).takeIf { it.length() > 0 }
     }
 
     /** The artwork of a cover path like `/covers/album-3.jpg`, if it was taken along. */

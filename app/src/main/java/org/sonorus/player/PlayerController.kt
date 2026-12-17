@@ -6,6 +6,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -575,7 +576,7 @@ class PlayerController(
         }.getOrNull()
         try {
             if (stored == null || stored.ids.isEmpty()) return
-            val tracks = runCatching { library.tracksByIds(stored.ids).tracks }.getOrNull().orEmpty()
+            val tracks = runCatching { library.queueTracks(stored.ids).tracks }.getOrNull().orEmpty()
             if (tracks.isEmpty()) return
             // Something was put on while the songs were fetched (a tap, the car), and that wins.
             if (_state.value.queue.isNotEmpty()) return
@@ -651,7 +652,7 @@ class PlayerController(
      * the front of the list - exactly the song this is here to avoid.
      */
     fun shuffleTracks(tracks: List<Track>, source: String = "", sourceKey: String = "") {
-        if (!_state.value.shuffle) setShuffle(true)
+        armShuffleFor(tracks, true)
         val list = playable(tracks)
         if (list.isEmpty()) return
         playTracks(list, list.indices.random(), source, sourceKey)
@@ -1019,6 +1020,18 @@ class PlayerController(
         applyRepeat()
     }
 
+    /**
+     * The switch for a list that is about to replace the queue. Dealing the old queue out
+     * first, as [setShuffle] does, cost a second full rebuild of thousands of songs per tap.
+     */
+    fun armShuffleFor(tracks: List<Track>, on: Boolean) {
+        if (_state.value.shuffle == on) return
+        if (playable(tracks).isEmpty()) return setShuffle(on)
+        _state.value = _state.value.copy(shuffle = on)
+        history.clear()
+        applyRepeat()
+    }
+
     private fun reshuffleFromStart() {
         val state = _state.value
         // A new round must not open with the interpret the last one ended on.
@@ -1101,6 +1114,9 @@ class PlayerController(
                     ?: api.streamUrl(track.id, quality.qualityFor(track.id)).toUri()
             )
             .setMediaId(track.id.toString())
+            // Any type at all spares Media3 guessing one from the URI, which was 60 % of
+            // `setMediaItems` for 12,000 songs. The extractor still sniffs the real format.
+            .setMimeType(MimeTypes.AUDIO_UNKNOWN)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(track.title)
