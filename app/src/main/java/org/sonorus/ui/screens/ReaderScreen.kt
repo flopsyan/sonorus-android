@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -747,6 +748,8 @@ private fun WebView.readerDefaults(colors: SonorusColors) {
     settings.textZoom = 100
     isVerticalScrollBarEnabled = false
     isHorizontalScrollBarEnabled = false
+    // A swipe turns the page in reader.js; the edge stretch would pull the page along with it.
+    overScrollMode = View.OVER_SCROLL_NEVER
 }
 
 /**
