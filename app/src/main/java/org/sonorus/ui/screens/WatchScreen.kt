@@ -336,6 +336,8 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     var forceComplete = false
 
     private var failed = 0
+    // The force of the running attempt, so a seek or a recovery asks for the same kind of stream again.
+    private var force: String? = null
     private var recoveredAt = 0L
     private var loadSeq = 0
     private var seekJob: Job? = null
@@ -360,9 +362,12 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
         val t = System.currentTimeMillis()
         if (t - recoveredAt <= 10_000 || vm.offline.value) return false
         recoveredAt = t
-        load(now(), paused = !player.playWhenReady)
+        reload(now())
         return true
     }
+
+    /** What failed as it is fails again at another place, so a forced attempt stays forced. */
+    private fun reload(at: Double) = load(at, force = force, useLocal = force == null, paused = !player.playWhenReady)
 
     fun now(): Double = pending ?: (offset + player.currentPosition / 1000.0)
 
@@ -374,7 +379,8 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
-                if (!isPlaying) save()
+                // Failures count per attempt, or a few unrelated ones in a long film end in the error.
+                if (isPlaying) failed = 0 else save()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -399,13 +405,13 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
                 if ((mode == "remux" || mode == "encode") && droppedConnection(e.errorCode) && recover()) return
                 failed++
                 // What the phone refused as it is gets one more try the expensive way.
-                val force = when (mode) {
+                val next = when (mode) {
                     "local", "direct" -> "remux"
                     "remux" -> "encode"
                     else -> null
                 }
-                if (force != null && failed < 3 && !vm.offline.value) {
-                    load(now(), force = force, useLocal = false)
+                if (next != null && failed < 3 && !vm.offline.value) {
+                    load(now(), force = next, useLocal = false)
                 } else {
                     val status = (e.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
                     val failed = (e as? ExoPlaybackException)
@@ -434,6 +440,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
         scope.launch {
             if (useLocal && local != null) {
                 mode = "local"
+                this@VideoSession.force = null
                 offset = 0.0
                 audio = if (localKind == "file") audioIndex ?: defaultAudio() else localAudio ?: info.audio.firstOrNull()?.index
                 if (player.currentMediaItem == null) {
@@ -455,6 +462,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
                     return@launch
                 }
             if (seq != loadSeq) return@launch
+            this@VideoSession.force = force
             val url = vm.api.absolute(plan.url)
             val same = player.currentMediaItem?.localConfiguration?.uri?.toString() == url
             mode = plan.mode
@@ -515,7 +523,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
             seekJob = scope.launch {
                 delay(350)
                 // Read after the wait: a play or pause tapped meanwhile counts.
-                load(target, paused = !player.playWhenReady)
+                reload(target)
             }
         }
         clock = target
