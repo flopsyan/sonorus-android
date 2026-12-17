@@ -331,6 +331,7 @@ class AppViewModel : ViewModel() {
         viewModelScope.launch {
             runCatching {
                 api.login(server, user, pass)
+                LoadCache.clear()
                 app.settings.downloadsOnly = false
                 lib.markReachable()
                 // Through the library, not the API: this is the answer that gets
@@ -380,6 +381,7 @@ class AppViewModel : ViewModel() {
             countWaiting()
             _loginRejected.value = false
             api.logout()
+            LoadCache.clear()
             lib.store.forgetAccount()
             _phase.value = AppPhase.NeedsLogin()
         }

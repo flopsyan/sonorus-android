@@ -172,7 +172,7 @@ fun PodcastsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
 @Composable
 fun PodcastScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
     var sort by remember { mutableStateOf<String?>(null) }
-    val load = rememberLoad("podcast", id, sort) { vm.lib.podcast(id, sort) }
+    val load = rememberLoad("podcast", id, sort, keep = false) { vm.lib.podcast(id, sort) }
     val player by vm.player.state.collectAsState()
     val key = Routes.podcast(id)
 
@@ -327,7 +327,7 @@ fun SpokenAuthorScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -
 @Composable
 fun BookScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -> Unit) {
     val words = spokenWords(base)
-    val load = rememberLoad("book", base, id) { vm.lib.book(base, id) }
+    val load = rememberLoad("book", base, id, keep = false) { vm.lib.book(base, id) }
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }

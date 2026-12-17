@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import java.lang.ref.SoftReference
 import kotlinx.coroutines.CancellationException
 import org.sonorus.data.errorMessage
 import org.sonorus.ui.components.ErrorNote
@@ -40,16 +41,42 @@ class Load<T> internal constructor(
 )
 
 /**
+ * The last answer of each load. A screen opened again (back, a tab switch) shows it at once
+ * and refreshes behind it, instead of fetching 12,000 songs again before drawing anything.
+ * Soft, so the runtime drops them before it runs short; cleared on login and logout.
+ */
+object LoadCache {
+    private const val MAX = 16
+    private val entries = object : LinkedHashMap<List<Any?>, SoftReference<Any>>(MAX, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<Any?>, SoftReference<Any>>) =
+            size > MAX
+    }
+
+    @Synchronized
+    fun get(key: List<Any?>): Any? = entries[key]?.get()
+
+    @Synchronized
+    fun put(key: List<Any?>, value: Any) {
+        entries[key] = SoftReference(value)
+    }
+
+    @Synchronized
+    fun clear() = entries.clear()
+}
+
+/**
  * Fetches once per [key] and hands the screen its data, an error or a spinner.
  * Keeping this in one place is what stops every screen from growing its own
- * slightly different loading state.
+ * slightly different loading state. [keep] = false for answers that must never be
+ * shown stale: a play button that reads a resume point out of them.
  */
 @Composable
-fun <T> rememberLoad(vararg key: Any?, fetch: suspend () -> T): Load<T> {
+fun <T> rememberLoad(vararg key: Any?, keep: Boolean = true, fetch: suspend () -> T): Load<T> {
     // Which source answers is part of every key, whether the screen says so or
     // not - see [LocalOffline].
     val keys = arrayOf(LocalOffline.current, *key)
-    var value by remember(*keys) { mutableStateOf<T?>(null) }
+    @Suppress("UNCHECKED_CAST")
+    var value by remember(*keys) { mutableStateOf(if (keep) LoadCache.get(keys.toList()) as T? else null) }
     var error by remember(*keys) { mutableStateOf<String?>(null) }
     var loading by remember(*keys) { mutableStateOf(true) }
     var attempt by remember(*keys) { mutableIntStateOf(0) }
@@ -58,7 +85,9 @@ fun <T> rememberLoad(vararg key: Any?, fetch: suspend () -> T): Load<T> {
         loading = true
         error = null
         try {
-            value = fetch()
+            val fresh = fetch()
+            value = fresh
+            if (keep && fresh != null) LoadCache.put(keys.toList(), fresh)
         } catch (cancel: CancellationException) {
             // The screen was left, or a key changed under it. The effect that
             // replaces this one owns the state now, so writing a failure into it

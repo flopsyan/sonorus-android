@@ -122,7 +122,7 @@ import kotlin.math.roundToInt
 @UnstableApi
 @Composable
 fun ReaderScreen(vm: AppViewModel, id: Int, onBack: () -> Unit) {
-    val load = rememberLoad("ebookRead", id) { vm.lib.ebook(id) }
+    val load = rememberLoad("ebookRead", id, keep = false) { vm.lib.ebook(id) }
     // Once open, the book stays: an offline flip refetches, and a new Reader would reopen
     // at the stored place, which lags the page on screen.
     val opened = remember(id) { Opened() }
