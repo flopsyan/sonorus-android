@@ -52,6 +52,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import org.sonorus.data.model.Track
+import org.sonorus.ui.Fmt
 import org.sonorus.ui.Motion
 import org.sonorus.ui.confirmed
 import org.sonorus.ui.pressable
@@ -302,7 +303,7 @@ fun Chip(
         if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size(14.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
         if (count != null) {
-            Text(count.toString(), style = num(11.sp), color = quiet)
+            Text(Fmt.number(count), style = num(11.sp), color = quiet)
         }
     }
 }
