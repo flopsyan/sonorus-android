@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.put
 import okhttp3.Cookie
 import okhttp3.FormBody
@@ -202,46 +202,50 @@ class SonorusApi(private val session: Session) {
         build.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
 
     /**
-     * Runs a call and hands back its parsed body.
+     * Runs a call and hands back its body, once the server has answered with a success.
      *
      * A 401 means the session cookie is gone - expired after its 30 days, or
      * invalidated by a password change. The credentials are still here, so the
      * app logs in again and retries once instead of throwing the user out.
      */
-    private suspend fun call(request: Request, retry: Boolean = true): JsonElement =
+    private suspend fun call(request: Request, retry: Boolean = true): Answer =
         withContext(Dispatchers.IO) {
             val sentCookie = session.cookieJar.value
             val answer = client.newCall(request).execute().use { res ->
                 Answer(res.body?.string().orEmpty(), res.code, res.isSuccessful)
             }
-            val text = answer.text
             val status = answer.status
-            val ok = answer.ok
 
             if (status == 401 && retry && session.password.isNotEmpty() && session.password != refusedPassword) {
                 relogin(sentCookie)
                 return@withContext call(request.newBuilder().build(), retry = false)
             }
 
-            val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull()
-                ?: throw ApiException(
-                    "not_json",
-                    // If the body is not JSON it did not come from Sonorus at all:
-                    // a proxy answered instead, and the status is the only clue.
-                    statusMessage(status),
-                )
-
-            if (!ok) {
+            if (!answer.ok) {
+                val parsed = runCatching { json.parseToJsonElement(answer.text) }.getOrNull()
+                    ?: throw notJson(status)
                 val err = runCatching { json.decodeFromJsonElement(ApiError.serializer(), parsed) }.getOrNull()
                 throw ApiException(err?.error ?: "http_$status", err?.message ?: statusMessage(status))
             }
-            parsed
+            answer
         }
 
-    // Decoded off the caller's thread: a list of ten thousand songs takes long enough to freeze the screen.
+    // If the body is not JSON it did not come from Sonorus at all: a proxy answered
+    // instead, and the status is the only clue.
+    private fun notJson(status: Int) = ApiException("not_json", statusMessage(status))
+
+    // Straight from the text, off the caller's thread. Through a JsonElement tree first, a list
+    // of 12,000 songs cost about 60 MB of garbage on top of the decode itself.
     private suspend inline fun <reified T> answer(request: Request): T {
-        val parsed = call(request)
-        return withContext(Dispatchers.Default) { json.decodeFromJsonElement<T>(parsed) }
+        val answer = call(request)
+        return withContext(Dispatchers.Default) {
+            try {
+                json.decodeFromString<T>(answer.text)
+            } catch (failure: IllegalArgumentException) {
+                if (runCatching { json.parseToJsonElement(answer.text) }.isFailure) throw notJson(answer.status)
+                throw failure
+            }
+        }
     }
 
     private suspend inline fun <reified T> get(path: String, query: Map<String, String?> = emptyMap()): T =
@@ -587,7 +591,7 @@ class SonorusApi(private val session: Session) {
     suspend fun startScan(): ScanResponse = post("/api/scan")
 
     suspend fun importCsv(text: String, name: String, playlistId: Int? = null, folderId: Int? = null): JsonElement =
-        call(Request.Builder().url(url("/api/import/csv")).post(
+        answer(Request.Builder().url(url("/api/import/csv")).post(
             jsonBody(buildJsonObject {
                 put("text", text)
                 put("name", name)
