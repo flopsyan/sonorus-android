@@ -1,5 +1,7 @@
 # Sonorus für Android
 
+Dieses Projekt ist gevibecodet: Der Code wurde mit KI (Claude Code) geschrieben.
+
 Nativer Android-Client für [Sonorus](https://github.com/flopsyan/sonorus), den
 selbst gehosteten Mediaplayer. Die App braucht einen laufenden Sonorus-Server.
 Für Filme und Serien auf dem Fernseher gibt es die
