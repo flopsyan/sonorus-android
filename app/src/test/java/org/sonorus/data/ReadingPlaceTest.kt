@@ -23,6 +23,17 @@ class ReadingPlaceTest {
     }
 
     @Test
+    fun `the share is weighted by text, not by the number of documents`() {
+        // Cover and contents barely hold text; counting documents made them weigh like chapters.
+        val lengths = listOf(10, 0, 30, 60)
+        val moved = EbookProgress().movedTo(4, doc = 2, ratio = 0.5, finished = false, lengths = lengths)
+
+        assertEquals(0.25, moved.read, 1e-9)
+        // Lengths that do not match the spine are ignored rather than misread.
+        assertEquals(0.625, EbookProgress().movedTo(4, 2, 0.5, false, listOf(10, 90)).read, 1e-9)
+    }
+
+    @Test
     fun `a queued place wins over the older one the server answers with`() {
         val queued = listOf(PendingWrite(kind = "ebookProgress", ebookId = 4, doc = 6, ratio = 0.25))
 

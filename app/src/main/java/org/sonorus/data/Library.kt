@@ -79,7 +79,9 @@ internal fun serverAnswered(error: Throwable): Boolean = when (error) {
 /** A place still queued for the server is newer than the one the server answers with. */
 internal fun withQueuedPlace(book: Ebook, queued: List<PendingWrite>): Ebook {
     val place = queued.lastOrNull { it.kind == "ebookProgress" && it.ebookId == book.id } ?: return book
-    return book.copy(progress = book.progress.movedTo(book.documents, place.doc, place.ratio, place.completed))
+    return book.copy(
+        progress = book.progress.movedTo(book.documents, place.doc, place.ratio, place.completed, book.lengths),
+    )
 }
 
 /**

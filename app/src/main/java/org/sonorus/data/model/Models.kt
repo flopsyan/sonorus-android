@@ -801,7 +801,13 @@ data class EbookProgress(
     val touchedAt: String = "",
 ) {
     /** A place set on the phone, with `started` and `read` worked out the way the server's `placeIn` does. */
-    fun movedTo(documents: Int, doc: Int, ratio: Double, finished: Boolean): EbookProgress {
+    fun movedTo(
+        documents: Int,
+        doc: Int,
+        ratio: Double,
+        finished: Boolean,
+        lengths: List<Int> = emptyList(),
+    ): EbookProgress {
         val total = maxOf(1, documents)
         // Clamped for the share only: the reader opens at [doc] as it was set.
         val at = minOf(doc, total - 1)
@@ -810,9 +816,17 @@ data class EbookProgress(
             ratio = ratio,
             finished = finished,
             started = at > 0 || ratio > 0 || finished,
-            read = if (finished) 1.0 else minOf(1.0, (at + ratio) / total),
+            read = if (finished) 1.0 else shareOf(lengths, total, at, ratio),
         )
     }
+}
+
+/** The server's `shareOf`: weighted by text, by document count where the lengths are missing. */
+private fun shareOf(lengths: List<Int>, documents: Int, doc: Int, ratio: Double): Double {
+    val sum = if (lengths.size == documents) lengths.sumOf { it.toLong() } else 0L
+    if (sum == 0L) return minOf(1.0, (doc + ratio) / documents)
+    val before = lengths.take(doc).sumOf { it.toLong() }
+    return minOf(1.0, (before + lengths[doc] * ratio) / sum)
 }
 
 /** One entry of the book's own table of contents, by spine position. */
