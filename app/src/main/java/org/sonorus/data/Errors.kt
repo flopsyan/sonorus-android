@@ -61,10 +61,21 @@ fun errorMessage(
     else -> "Fehler in der App: ${error.message ?: error.javaClass.simpleName}"
 }
 
+/** Whether the phone refused the sound itself, which says nothing about the file. */
+fun isAudioOutputError(errorCode: Int): Boolean = when (errorCode) {
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED,
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED,
+    -> true
+    else -> false
+}
+
 /** Why a song or a video would not play, for the error codes that are not the network. */
 fun playbackMessage(errorCode: Int, httpStatus: Int?): String = when {
     httpStatus == 404 -> "Die Datei fehlt auf dem Server."
     httpStatus != null -> statusMessage(httpStatus)
+    isAudioOutputError(errorCode) -> "Das Handy gibt gerade keinen Ton aus."
     else -> when (errorCode) {
         PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Die heruntergeladene Datei fehlt auf dem Gerät."
         PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "Kein Zugriff auf die Datei."

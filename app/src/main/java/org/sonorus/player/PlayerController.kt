@@ -2,6 +2,7 @@ package org.sonorus.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -10,6 +11,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.StuckPlayerException
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -19,6 +21,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import org.sonorus.data.ApiException
 import org.sonorus.data.Library
 import org.sonorus.data.PlayLog
+import org.sonorus.data.isAudioOutputError
 import org.sonorus.data.playbackMessage
 import org.sonorus.data.model.Chapter
 import org.sonorus.data.Quality
@@ -149,6 +152,12 @@ class PlayerController(
 
     /** Songs in a row that would not play - see [skipUnplayable]. */
     private var failedInRow = 0
+
+    private val audioRetry = AudioRetry()
+    private var audioRetryJob: Job? = null
+    private var stuckJob: Job? = null
+    /** The audio output failed and nothing has played since, so a stream is watched like a file. */
+    private var audioSuspect = false
 
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
@@ -1260,6 +1269,13 @@ class PlayerController(
         override fun onEvents(player: Player, events: Player.Events) {
             val showsPause = !Util.shouldShowPlayButton(exoPlayer)
             if (_state.value.playing != showsPause) _state.value = _state.value.copy(playing = showsPause)
+            if (events.containsAny(
+                    Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_POSITION_DISCONTINUITY,
+                )
+            ) watchForStuck()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1276,6 +1292,7 @@ class PlayerController(
             if (playbackState == Player.STATE_READY) {
                 recoveries = 0
                 failedInRow = 0
+                audioSuspect = false
                 _state.value = _state.value.copy(
                     durationMs = exoPlayer.duration.takeIf { it > 0 } ?: 0,
                 )
@@ -1301,6 +1318,12 @@ class PlayerController(
          * takes it back off the lock screen.
          */
         override fun onPlayerError(error: PlaybackException) {
+            // A running song whose playhead stands still: media3 reports it as a plain timeout.
+            val frozen = (error.cause as? StuckPlayerException)?.stuckType == StuckPlayerException.STUCK_PLAYING_NO_PROGRESS
+            if (frozen || isAudioOutputError(error.errorCode)) {
+                retryAudio()
+                return
+            }
             val status = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
             // A 404 is the server answering about one song: it is there, the file is not.
             if (status == 404 || !isNetworkError(error)) {
@@ -1329,6 +1352,42 @@ class PlayerController(
         PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
         -> true
         else -> false
+    }
+
+    /**
+     * The phone gave out no audio output. That is not the song's fault and the next one would
+     * fail the same way, so this one stays, is tried again, and stops with one message.
+     */
+    private fun retryAudio() {
+        // Failed while paused: the next press of play prepares it again.
+        if (!exoPlayer.playWhenReady) return
+        val pause = audioRetry.failed(SystemClock.elapsedRealtime())
+        if (pause == null) {
+            exoPlayer.playWhenReady = false
+            onFailure?.invoke(playbackMessage(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, null))
+            return
+        }
+        audioSuspect = true
+        audioRetryJob?.cancel()
+        audioRetryJob = scope.launch {
+            delay(pause)
+            if (exoPlayer.playWhenReady) wake()
+        }
+    }
+
+    /**
+     * A hanging audio system can block the player without any error. Only for files on the phone:
+     * a stream that takes this long is usually just a slow connection.
+     */
+    private fun watchForStuck() {
+        stuckJob?.cancel()
+        val local = exoPlayer.currentMediaItem?.localConfiguration?.uri?.scheme == "file"
+        if (!(local || audioSuspect) || !exoPlayer.playWhenReady || exoPlayer.playbackState != Player.STATE_BUFFERING) return
+        stuckJob = scope.launch {
+            delay(AudioRetry.STUCK_AFTER_MS)
+            exoPlayer.stop()
+            retryAudio()
+        }
     }
 
     /**

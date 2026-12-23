@@ -72,6 +72,10 @@ class ErrorsTest {
             "Die heruntergeladene Datei fehlt auf dem Gerät.",
             playbackMessage(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND, null),
         )
+        assertEquals(
+            "Das Handy gibt gerade keinen Ton aus.",
+            playbackMessage(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, null),
+        )
     }
 
     @Test
