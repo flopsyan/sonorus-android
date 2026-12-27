@@ -91,6 +91,7 @@ import org.sonorus.ui.components.MediaCard
 import org.sonorus.ui.components.RackLabelText
 import org.sonorus.ui.components.Section
 import org.sonorus.ui.components.SonorusButton
+import org.sonorus.ui.components.SubtitleWithYear
 import org.sonorus.ui.components.TrackActions
 import org.sonorus.ui.components.TrackList
 import org.sonorus.ui.rememberLoad
@@ -313,10 +314,8 @@ private fun AlbumRows(
             withFavorites(albums, favorites, "Alle Alben", { it.id }) { album ->
                 CollectionRow(
                     title = album.title,
-                    subtitle = listOfNotNull(
-                        album.artist.takeIf { it.isNotEmpty() },
-                        Fmt.year(album.releaseDate, album.year).takeIf { it.isNotEmpty() },
-                    ).joinToString(" · "),
+                    subtitle = album.artist,
+                    year = Fmt.year(album.releaseDate, album.year),
                     coverUrl = vm.coverUrl(album.cover),
                 ) { onGo(Routes.album(album.id)) }
             }
@@ -421,6 +420,7 @@ private fun CollectionRow(
     coverUrl: String?,
     coverUrls: List<String> = emptyList(),
     round: Boolean = false,
+    year: String = "",
     onClick: () -> Unit,
 ) {
     val colors = SonorusTheme.colors
@@ -446,7 +446,9 @@ private fun CollectionRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle.isNotEmpty()) {
+            if (year.isNotEmpty()) {
+                SubtitleWithYear(subtitle, year)
+            } else if (subtitle.isNotEmpty()) {
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -669,10 +671,8 @@ fun AlbumGrid(
         withFavorites(albums, favorites, "Alle Alben", { it.id }) { album ->
             MediaCard(
                 title = album.title,
-                subtitle = listOfNotNull(
-                    album.artist.takeIf { it.isNotEmpty() },
-                    Fmt.year(album.releaseDate, album.year).takeIf { it.isNotEmpty() },
-                ).joinToString(" · "),
+                subtitle = album.artist,
+                year = Fmt.year(album.releaseDate, album.year),
                 coverUrl = vm.coverUrl(album.cover),
                 // From the view model and not from the row: a record rated on
                 // this phone has to redraw here too, and nothing refetches the

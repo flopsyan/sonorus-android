@@ -454,6 +454,8 @@ fun MediaCard(
     round: Boolean = false,
     /** Square suits a sleeve; a book is taller than it is wide. */
     ratio: Float = 1f,
+    /** Stays whole behind the subtitle, which is cut instead. */
+    year: String = "",
     onClick: () -> Unit,
 ) {
     val colors = SonorusTheme.colors
@@ -481,7 +483,9 @@ fun MediaCard(
             textAlign = if (round) TextAlign.Center else null,
             modifier = if (round) Modifier.fillMaxWidth() else Modifier,
         )
-        if (subtitle.isNotEmpty()) {
+        if (year.isNotEmpty()) {
+            SubtitleWithYear(subtitle, year)
+        } else if (subtitle.isNotEmpty()) {
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -492,6 +496,26 @@ fun MediaCard(
                 modifier = if (round) Modifier.fillMaxWidth() else Modifier,
             )
         }
+    }
+}
+
+/** "Artist · 1957", where a long artist is cut and the year never is. */
+@Composable
+fun SubtitleWithYear(name: String, year: String) {
+    val colors = SonorusTheme.colors
+    val style = MaterialTheme.typography.bodySmall
+    Row {
+        if (name.isNotEmpty()) {
+            Text(
+                name,
+                style = style,
+                color = colors.textDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+        Text(if (name.isEmpty()) year else " · $year", style = style, color = colors.textDim, maxLines = 1)
     }
 }
 
