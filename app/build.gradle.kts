@@ -22,8 +22,8 @@ android {
         applicationId = "org.sonorus"
         minSdk = 26
         targetSdk = 36
-        versionCode = 54
-        versionName = "0.36.1"
+        versionCode = 55
+        versionName = "0.36.2"
     }
 
     signingConfigs {
