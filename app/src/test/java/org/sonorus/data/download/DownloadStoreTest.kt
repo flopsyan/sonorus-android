@@ -3,8 +3,10 @@ package org.sonorus.data.download
 import org.sonorus.data.model.Bootstrap
 import org.sonorus.data.model.Lyrics
 import org.sonorus.data.model.LyricsLine
+import org.sonorus.data.model.PlayerInfo
 import org.sonorus.data.model.Track
 import org.sonorus.data.model.User
+import org.sonorus.data.model.VideoSpan
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -562,5 +564,52 @@ class DownloadStoreTest {
         assertEquals("mp3", DownloadStore.extensionFor(track(1, codec = "MP3"), null))
         assertEquals("audio", DownloadStore.extensionFor(track(1), null))
         assertEquals("audio", DownloadStore.extensionFor(track(1), "application/octet-stream"))
+    }
+
+    @Test
+    fun `the loudness measured after the download arrives with the next answer`() {
+        store.put(store(1))
+        store.put(store(2))
+        val measured = track(1).copy(loudness = -9.5, peak = 0.3, albumLoudness = -10.0, albumPeak = 0.5, title = "Umbenannt")
+
+        store.applyLoudness(listOf(measured, track(2), track(3).copy(loudness = -8.0)))
+
+        val row = DownloadStore(root).entryOf(1)!!.track
+        assertEquals(listOf(-9.5, 0.3, -10.0, 0.5), listOf(row.loudness, row.peak, row.albumLoudness, row.albumPeak))
+        assertEquals("only the loudness", "Song 1", row.title)
+        assertNull(store.entryOf(2)?.track?.loudness)
+        assertFalse(store.isDownloaded(3))
+
+        val before = store.snapshot
+        store.applyLoudness(listOf(measured, track(2)))
+        assertTrue("nothing new, nothing written", before === store.snapshot)
+    }
+
+    @Test
+    fun `the places of a whole book are written at once`() {
+        store.put(store(1).let { it.copy(track = it.track.copy(audiobookId = 7, position = 12.0, resumeAt = 12.0)) })
+        store.put(store(2).let { it.copy(track = it.track.copy(audiobookId = 7)) })
+        val before = store.snapshot.tracks.map { it.track }
+
+        store.applyPlaces(before.map { it.copy(position = 0.0, completed = true, resumeAt = 0.0) })
+        assertTrue(DownloadStore(root).snapshot.tracks.all { it.track.completed && it.track.resumeAt == 0.0 })
+
+        store.applyPlaces(before)
+        assertEquals(before, DownloadStore(root).snapshot.tracks.map { it.track })
+    }
+
+    @Test
+    fun `an intro found after the download is kept with the episode`() {
+        store.putVideo(DownloadedVideo(info = PlayerInfo(id = 5, kind = "show"), file = "5.mkv"))
+        store.applyVideoMarks(5, VideoSpan(75.5, 95.4), 2_869.6)
+
+        val stored = DownloadStore(root).videoOf(5)!!.info
+        assertEquals(VideoSpan(75.5, 95.4), stored.intro)
+        assertEquals(2_869.6, stored.credits!!, 1e-9)
+
+        val before = store.snapshot
+        store.applyVideoMarks(5, VideoSpan(75.5, 95.4), 2_869.6)
+        store.applyVideoMarks(6, null, 10.0)
+        assertTrue("nothing new, nothing written", before === store.snapshot)
     }
 }

@@ -713,7 +713,9 @@ class SonorusApi(private val session: Session) {
 
     suspend fun videoPerson(id: Int): PersonResponse = get("/api/people/$id")
 
-    suspend fun playerInfo(id: Int): PlayerInfoResponse = get("/api/videos/$id")
+    /** [pictures] asks for the picture subtitles too. A download does not: only text is kept on the phone. */
+    suspend fun playerInfo(id: Int, pictures: Boolean = false): PlayerInfoResponse =
+        get("/api/videos/$id" + if (pictures) "?pictures=1" else "")
 
     suspend fun videoPlan(id: Int, start: Double, audio: Int?, caps: JsonObject, force: String?): PlanResponse =
         post("/api/videos/$id/plan", buildJsonObject {
@@ -724,6 +726,8 @@ class SonorusApi(private val session: Session) {
         })
 
     suspend fun subtitleCues(id: Int, key: String): CuesResponse = get("/api/videos/$id/subtitles/$key")
+
+    fun subtitlePicture(id: Int, key: String, number: Int): String = absolute("/api/videos/$id/subtitles/$key/$number.png")
 
     suspend fun setVideoProgress(id: Int, position: Double, completed: Boolean) {
         put<JsonElement>("/api/videos/$id/progress", buildJsonObject {

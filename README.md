@@ -22,6 +22,10 @@ Für Filme und Serien auf dem Fernseher gibt es die
 - **Offline weiter nutzbar**: Bewertungen, Playlist-Änderungen und Fortschritt
   werden nachgereicht, sobald der Server wieder erreichbar ist.
 - **Android Auto**, mit Sprachsuche.
+- **Gleiche Lautstärke** für laute und leise Songs, pro Gerät auf Leise, Normal
+  oder Laut.
+- **Tempo** für Podcasts, Hörbücher und Hörspiele, von 0,5× bis 2×.
+- **Intro überspringen** in Serien, und zum Abspann die nächste Folge.
 - **Qualität pro Gerät**, getrennt für Streamen und Downloads, verlustfrei auf
   Wunsch nur im WLAN.
 - **Schmale Leiste im geteilten Bildschirm**, etwa neben der Navigation.

@@ -70,7 +70,30 @@ class DownloadSync(
         for (collection in store.collections) {
             total += reconcileOne(collection)
         }
+        refreshLoose()
+        refreshVideoMarks()
         return total
+    }
+
+    /** Songs and episodes downloaded one by one sit in no collection, so nothing above asked about them. */
+    private suspend fun refreshLoose() {
+        val asked = store.collections.flatMapTo(HashSet()) { it.trackIds }
+        val loose = store.ids.filter { it !in asked }
+        if (loose.isEmpty()) return
+        try {
+            store.applyLoudness(lib.tracksByIds(loose).tracks)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            // The next start asks again.
+        }
+    }
+
+    /** Episodes downloaded before the server had looked for their intro and credits. [Library.playerInfo] stores them. */
+    private suspend fun refreshVideoMarks() {
+        store.snapshot.videos
+            .filter { !it.isMovie && it.info.intro == null && it.info.credits == null }
+            .forEach { lib.playerInfo(it.id) }
     }
 
     /**
@@ -181,6 +204,7 @@ internal fun applyReconcile(
     // Both callers only ever want collections the store knows, so this narrows
     // nothing but the window.
     if (store.collections.none { it.key == collection.key }) return DownloadSync.Change()
+    store.applyLoudness(current)
     val here = current.filterNot { it.missing }
     val plan = Reconcile.plan(
         previous = collection.trackIds,

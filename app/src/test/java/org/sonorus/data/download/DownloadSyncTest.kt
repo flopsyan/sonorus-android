@@ -218,4 +218,19 @@ class DownloadSyncTest {
         assertEquals(DownloadSync.Change(removed = 1), change)
         assertNull(store.collectionOf("playlist", listOf(4)))
     }
+
+    @Test
+    fun `a reconcile carries the loudness onto what is already here`() {
+        store.rememberCollection(stars(1, 2))
+        downloaded(1)
+        downloaded(2)
+
+        val change = applyReconcile(
+            store, target, store.collections.single(), listOf(part(1).copy(loudness = -9.0, peak = -0.1), part(2)),
+        )
+
+        assertEquals(DownloadSync.Change(), change)
+        assertEquals(-9.0, DownloadStore(root).entryOf(1)?.track?.loudness)
+        assertNull(store.entryOf(2)?.track?.loudness)
+    }
 }

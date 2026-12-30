@@ -481,7 +481,8 @@ class Library(
     suspend fun playerInfo(id: Int): PlayerInfo {
         val local = VideoOffline.playerInfo(store.snapshot, id)
         if (offline.value) return local ?: gone("Dieses Video")
-        return runCatching { reachableAfter { api.playerInfo(id).video } }
+        return runCatching { reachableAfter { api.playerInfo(id, pictures = true).video } }
+            .onSuccess { store.applyVideoMarks(id, it.intro, it.credits) }
             .getOrElse { error -> local ?: throw error }
     }
 

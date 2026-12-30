@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
+import org.sonorus.data.LoudnessLevel
 import org.sonorus.data.Quality
 import org.sonorus.data.model.ScanState
 import org.sonorus.ui.AppViewModel
@@ -359,6 +360,24 @@ fun SettingsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
                 val losslessWifiOnly by vm.losslessWifiOnly.collectAsState()
                 SwitchRow("Nur über WLAN", losslessWifiOnly) {
                     vm.setLosslessWifiOnly(it)
+                }
+            }
+        }
+
+        Panel("Lautstärke") {
+            val levelling by vm.levelling.collectAsState()
+            val loudness by vm.loudness.collectAsState()
+            SwitchRow("Lautstärke anpassen", levelling) { vm.setLevelling(it) }
+            Text(
+                "Gleicht laute und leise Songs an, gilt nur für dieses Gerät.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textFaint,
+            )
+            if (levelling) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (level in LoudnessLevel.entries) {
+                        Chip(level.label, loudness == level) { vm.setLoudness(level) }
+                    }
                 }
             }
         }

@@ -107,6 +107,34 @@ class Settings(context: Context) {
         _downloadQuality.value = value
     }
 
+    /** "Lautstärke anpassen", and how loud everything is brought to. */
+    private val _levelling = MutableStateFlow(prefs.getBoolean(KEY_LEVELLING, true))
+    private val _loudness = MutableStateFlow(LoudnessLevel.of(prefs.getString(KEY_LOUDNESS, null)))
+    val levelling: StateFlow<Boolean> = _levelling.asStateFlow()
+    val loudness: StateFlow<LoudnessLevel> = _loudness.asStateFlow()
+
+    /** In LUFS, or null while songs play as they are. */
+    val loudnessTarget: Double? get() = if (_levelling.value) _loudness.value.target else null
+
+    fun setLevelling(on: Boolean) {
+        prefs.edit().putBoolean(KEY_LEVELLING, on).apply()
+        _levelling.value = on
+    }
+
+    fun setLoudness(value: LoudnessLevel) {
+        prefs.edit().putString(KEY_LOUDNESS, value.wire).apply()
+        _loudness.value = value
+    }
+
+    /** How fast spoken word plays. Music never does. */
+    private val _spokenSpeed = MutableStateFlow(prefs.getFloat(KEY_SPOKEN_SPEED, 1f))
+    val spokenSpeed: StateFlow<Float> = _spokenSpeed.asStateFlow()
+
+    fun setSpokenSpeed(value: Float) {
+        prefs.edit().putFloat(KEY_SPOKEN_SPEED, value).apply()
+        _spokenSpeed.value = value
+    }
+
     /** What a film or an episode is downloaded as: `original` or `small` (720p). */
     private val _videoDownloadQuality = MutableStateFlow(
         prefs.getString(KEY_VIDEO_DOWNLOAD_QUALITY, null).takeIf { it == "small" } ?: "original"
@@ -188,6 +216,9 @@ class Settings(context: Context) {
         const val KEY_QUEUE = "playerQueue"
         const val KEY_STREAM_QUALITY = "streamQuality"
         const val KEY_DOWNLOAD_QUALITY = "downloadQuality"
+        const val KEY_LEVELLING = "levelling"
+        const val KEY_LOUDNESS = "loudness"
+        const val KEY_SPOKEN_SPEED = "spokenSpeed"
         const val KEY_VIDEO_DOWNLOAD_QUALITY = "videoDownloadQuality"
         const val KEY_VIDEO_FILL = "videoFill"
         const val KEY_READER_FONT = "readerFont"

@@ -51,6 +51,12 @@ data class Track(
      * own endpoint - a text block per row of every list is not a projection.
      */
     val hasLyrics: Boolean = false,
+    /** LUFS and dBTP, null until the server has measured the file - see [org.sonorus.player.gainDb]. */
+    val loudness: Double? = null,
+    val peak: Double? = null,
+    /** The same for the whole album, for playing it in order. */
+    val albumLoudness: Double? = null,
+    val albumPeak: Double? = null,
     val addedAt: String = "",
     /** The file is gone. Kept for its rating and playlist entries only. */
     val missing: Boolean = false,

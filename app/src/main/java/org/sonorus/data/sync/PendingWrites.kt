@@ -156,6 +156,18 @@ class PendingWrites(private val file: File) {
         replaces = { it.kind == "progress" && it.trackId == trackId },
     )
 
+    /** Every part of a book in one go, for a mark the server cannot hear as such. */
+    fun heard(trackIds: List<Int>, heard: Boolean): List<Long> = synchronized(lock) {
+        val first = state.next
+        val marks = trackIds.mapIndexed { i, id ->
+            PendingWrite(seq = first + i, kind = "progress", trackId = id, completed = heard)
+        }
+        val ids = trackIds.toSet()
+        val kept = state.writes.filterNot { it.kind == "progress" && it.trackId in ids }
+        write(state.copy(writes = kept + marks, next = first + marks.size))
+        marks.map { it.seq }
+    }
+
     fun videoProgress(videoId: Int, position: Double, completed: Boolean) = add(
         PendingWrite(kind = "videoProgress", videoId = videoId, position = position, completed = completed),
         replaces = { it.kind == "videoProgress" && it.videoId == videoId },
@@ -236,17 +248,23 @@ class PendingWrites(private val file: File) {
     /** The oldest write that has not been sent, or null when there is nothing. */
     fun first(): PendingWrite? = state.writes.minByOrNull { it.seq }
 
-    fun done(seq: Long) = synchronized(lock) {
-        write(state.copy(writes = state.writes.filterNot { it.seq == seq }))
+    fun done(seq: Long) = done(listOf(seq))
+
+    private fun done(seqs: List<Long>) = synchronized(lock) {
+        val gone = seqs.toSet()
+        write(state.copy(writes = state.writes.filterNot { it.seq in gone }))
     }
 
     /**
      * Sends a write that is already queued and takes it out only if the server took it.
      * Queued afterwards instead, a failed send outlived newer ones and overwrote them later.
      */
-    suspend fun sendNow(seq: Long, send: suspend () -> Unit): Boolean = try {
+    suspend fun sendNow(seq: Long, send: suspend () -> Unit): Boolean = sendNow(listOf(seq), send)
+
+    /** The same for several writes the server takes as one. */
+    suspend fun sendNow(seqs: List<Long>, send: suspend () -> Unit): Boolean = try {
         send()
-        done(seq)
+        done(seqs)
         true
     } catch (cancel: CancellationException) {
         throw cancel

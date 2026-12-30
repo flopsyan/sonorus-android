@@ -15,11 +15,13 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -27,6 +29,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -81,6 +85,7 @@ import androidx.compose.ui.graphics.toAndroidRect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -91,6 +96,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -118,6 +124,11 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.ImageRequest
+import coil3.size.Size
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -127,10 +138,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.sonorus.data.videoFailureMessage
 import org.sonorus.data.model.AudioInfo
 import org.sonorus.data.model.Cue
+import org.sonorus.data.model.CueCanvas
 import org.sonorus.data.model.PlayerInfo
+import org.sonorus.data.model.VideoSpan
 import org.sonorus.player.Letterbox
 import org.sonorus.player.PictureShare
 import org.sonorus.player.VideoCaps
+import org.sonorus.player.placeCanvas
 import org.sonorus.ui.AppViewModel
 import org.sonorus.ui.CueMarkup
 import org.sonorus.ui.VideoFmt
@@ -150,6 +164,8 @@ private const val PLAY_REPORT_EVERY = 30.0
 private const val COMPLETE_AT = 0.9
 private const val SKIP = 10.0
 private const val HIDE_AFTER_MS = 3_000L
+/** Out from behind the controls, as far as the text goes up. */
+private val PICTURE_LIFT = 68.dp
 private const val SAMPLE_W = 192
 private const val SAMPLE_H = 108
 
@@ -159,6 +175,17 @@ private const val AHEAD_MS = 5 * 60_000
 
 // Session ids must be unique, and the next episode's player starts before the last one is let go.
 private var videoSessions = 0
+
+/** Not in its last second, where the button would only flash by. */
+internal fun introRuns(intro: VideoSpan?, at: Double): Boolean =
+    intro != null && at >= intro.start && at < intro.end - 1
+
+/** How long before the end the next episode is offered: with the credits, else shortly before it. */
+internal fun nextLead(duration: Double, credits: Double?): Double =
+    credits?.takeIf { it > 0 && it < duration }?.let { duration - it } ?: NEXT_LEAD
+
+internal fun offersNext(at: Double, duration: Double, lead: Double): Boolean =
+    duration >= 120 && duration - at <= lead && duration - at > 0.3
 
 /** A stream that stops this far before the end was cut off, not played out. */
 private const val EARLY_END = 10.0
@@ -280,7 +307,7 @@ internal fun Context.findActivity(): Activity? {
 
 /** Everything that moves while one video plays. */
 @UnstableApi
-private class VideoSession(context: Context, private val vm: AppViewModel, val info: PlayerInfo, private val scope: CoroutineScope) {
+private class VideoSession(private val context: Context, private val vm: AppViewModel, val info: PlayerInfo, private val scope: CoroutineScope) {
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setMediaSourceFactory(
@@ -321,6 +348,13 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     var audio by mutableStateOf<Int?>(null)
     var sub by mutableStateOf<String?>(null)
     var cues by mutableStateOf<List<Cue>>(emptyList())
+    /** Set while the cues are pictures. */
+    var canvas by mutableStateOf<CueCanvas?>(null)
+
+    /** Of its own, because unlike a cover a subtitle picture needs the login. */
+    val pictures: ImageLoader by lazy {
+        ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory(callFactory = { vm.api.client })) }.build()
+    }
     var aspect by mutableFloatStateOf(16f / 9f)
     var playing by mutableStateOf(false)
     var wantsPlay by mutableStateOf(false)
@@ -330,6 +364,8 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     var clock by mutableDoubleStateOf(0.0)
     var buffered by mutableDoubleStateOf(0.0)
     var nextDismissed by mutableStateOf(false)
+    var introSkipped by mutableStateOf(false)
+        private set
     var picture by mutableStateOf<PictureShare?>(null)
     private val letterbox = Letterbox()
     private var pixels = IntArray(0)
@@ -352,6 +388,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     private var lastTick = 0L
 
     val duration: Double get() = info.duration
+    val nextLead = nextLead(info.duration, info.credits)
 
     /** A prepared download carries only the one audio track it was made with. */
     val audioChoices: List<AudioInfo>
@@ -511,9 +548,16 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
 
     // A file seeks itself; a stream is asked for again, a moment after the last
     // tap so a row of taps on +10 does not start a row of ffmpegs.
+    /** A copied stream restarts at the keyframe before the jump, which can still be in the intro. */
+    fun skipIntro() {
+        seek(info.intro?.end ?: return)
+        introSkipped = true
+    }
+
     fun seek(t: Double) {
         val target = t.coerceIn(0.0, (duration - 0.5).coerceAtLeast(0.0))
-        if (target < duration - NEXT_LEAD) nextDismissed = false
+        introSkipped = false
+        if (target < duration - nextLead) nextDismissed = false
         ended = false
         if (mode == "direct" || mode == "local") {
             player.seekTo((target * 1000).toLong())
@@ -540,6 +584,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
     fun pickSubtitle(key: String?, remember: Boolean = true) {
         sub = key
         cues = emptyList()
+        canvas = null
         val seq = ++subSeq
         val track = info.subtitles.firstOrNull { it.key == key }
         if (remember) {
@@ -560,6 +605,7 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
                 }
                 if (seq != subSeq) return@launch
                 if (!answer.pending) {
+                    canvas = answer.canvas
                     cues = answer.cues
                     if (told) vm.say("Untertitel sind da.")
                     return@launch
@@ -580,7 +626,12 @@ private class VideoSession(context: Context, private val vm: AppViewModel, val i
         return (usable.firstOrNull { !it.forced && !it.sdh } ?: usable.firstOrNull())?.key
     }
 
-    fun cueText(at: Double): List<String> = cues.filter { it.s <= at && at <= it.e }.map { it.t }
+    fun activeCues(at: Double): List<Cue> = cues.filter { it.s <= at && at < it.e }
+
+    fun pictureOf(cue: Cue): ImageRequest = ImageRequest.Builder(context)
+        .data(vm.api.subtitlePicture(info.id, sub.orEmpty(), cue.i))
+        .size(Size.ORIGINAL)
+        .build()
 
     fun sample(frame: Bitmap) {
         if (pixels.size != frame.width * frame.height) pixels = IntArray(frame.width * frame.height)
@@ -737,7 +788,7 @@ private fun VideoPlayer(
     val left = session.duration - clock
     val upNext = info.next?.takeIf {
         session.duration >= 120 && !session.nextDismissed &&
-            ((left <= NEXT_LEAD && left > 0.3 && session.pending == null) || session.ended)
+            ((offersNext(clock, session.duration, session.nextLead) && session.pending == null) || session.ended)
     }
 
     // Pinching out zooms past the black bars, pinching in shows the whole frame again.
@@ -796,10 +847,13 @@ private fun VideoPlayer(
         )
 
         // Subtitles sit above the controls' reach, lifted while the bar is up.
-        val cue = session.cueText(clock)
-        if (cue.isNotEmpty()) {
+        val active = session.activeCues(clock)
+        val canvas = session.canvas
+        if (canvas != null) {
+            PictureCues(session, canvas, active, clock, lifted = controls && !inPip)
+        } else if (active.isNotEmpty()) {
             Text(
-                CueMarkup.annotated(cue),
+                CueMarkup.annotated(active.map { it.t }),
                 style = TextStyle(
                     color = Color.White,
                     fontSize = if (inPip) 11.sp else 20.sp,
@@ -925,12 +979,19 @@ private fun VideoPlayer(
             )
         }
 
+        val intro = info.intro
+        if (introRuns(intro, clock) && !session.introSkipped && session.pending == null && !inPip) {
+            SkipIntroButton(
+                Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = if (controls) 96.dp else 24.dp),
+            ) { session.skipIntro() }
+        }
+
         if (upNext != null && !inPip) {
             upNext.let { next ->
                 NextCard(
                     label = VideoFmt.episodeCode(next.season, next.episode, next.episodeEnd) +
                         if (next.name.isNotEmpty()) " · ${next.name}" else "",
-                    fill = if (autoplay && !session.ended) (1 - left / NEXT_LEAD).toFloat().coerceIn(0f, 1f) else 0f,
+                    fill = if (autoplay && !session.ended) (1 - left / session.nextLead).toFloat().coerceIn(0f, 1f) else 0f,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = if (controls) 96.dp else 24.dp),
                     onPlay = {
                         session.forceComplete = true
@@ -950,6 +1011,57 @@ private fun VideoPlayer(
                 onClose = { panel = false },
             )
         }
+    }
+}
+
+/** The lines of a picture track, each where the disc puts it, and the next one loaded ahead. */
+@UnstableApi
+@Composable
+private fun PictureCues(session: VideoSession, canvas: CueCanvas, active: List<Cue>, at: Double, lifted: Boolean) {
+    val lift by animateDpAsState(if (lifted) PICTURE_LIFT else 0.dp, tween(250), label = "cueLift")
+    val next = session.cues.firstOrNull { it.s > at }
+    LaunchedEffect(next) { next?.let { session.pictures.enqueue(session.pictureOf(it)) } }
+    BoxWithConstraints(Modifier.fillMaxSize().offset { IntOffset(0, -lift.roundToPx()) }) {
+        val place = placeCanvas(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), session.aspect, canvas)
+        val scaleX = place.width / canvas.w
+        val scaleY = place.height / canvas.h
+        for (cue in active) key(cue.i) {
+            AsyncImage(
+                model = session.pictureOf(cue),
+                contentDescription = null,
+                imageLoader = session.pictures,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.layout { measurable, limits ->
+                    val placeable = measurable.measure(
+                        Constraints.fixed((cue.w * scaleX).roundToInt(), (cue.h * scaleY).roundToInt()),
+                    )
+                    layout(limits.maxWidth, limits.maxHeight) {
+                        placeable.place(
+                            (place.left + cue.x * scaleX).roundToInt(),
+                            (place.top + cue.y * scaleY).roundToInt(),
+                        )
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkipIntroButton(modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xE6181520))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Intro überspringen", color = Color.White, style = MaterialTheme.typography.titleSmall)
+        Icon(Icons.Filled.SkipNext, null, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 

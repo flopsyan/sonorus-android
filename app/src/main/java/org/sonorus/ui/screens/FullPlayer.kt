@@ -42,8 +42,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -108,6 +110,9 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -127,12 +132,14 @@ import org.sonorus.data.model.Lyrics
 import org.sonorus.data.model.Track
 import org.sonorus.player.PlayerState
 import org.sonorus.player.SKIP_MS
+import org.sonorus.player.SPEEDS
 import org.sonorus.ui.AppViewModel
 import org.sonorus.ui.Fmt
 import org.sonorus.ui.Motion
 import org.sonorus.ui.Routes
 import org.sonorus.ui.nowLines
 import org.sonorus.ui.armed
+import org.sonorus.ui.confirmed
 import org.sonorus.ui.pressable
 import org.sonorus.ui.components.Chip
 import org.sonorus.ui.components.ConfirmDialog
@@ -270,6 +277,7 @@ fun SharedTransitionScope.FullPlayer(
     var showMenu by remember { mutableStateOf(false) }
     var showQuality by remember { mutableStateOf(false) }
     var showStreamQuality by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
     var confirmingCancel by remember { mutableStateOf(false) }
     var confirmingRemove by remember { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Float?>(null) }
@@ -770,10 +778,8 @@ fun SharedTransitionScope.FullPlayer(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     if (spoken) {
-                        // The edges are empty for spoken word - the row keeps
-                        // its spacing, so play/pause stays where the thumb
-                        // expects it whatever is playing.
-                        Spacer(Modifier.size(52.dp))
+                        val speed by vm.spokenSpeed.collectAsState()
+                        SpeedButton(speed) { showSpeed = true }
                         SkipButton(forward = false, onClick = { vm.player.skipBy(-SKIP_MS) })
                     } else {
                     IconButton(
@@ -810,7 +816,20 @@ fun SharedTransitionScope.FullPlayer(
                     }
                     if (spoken) {
                         SkipButton(forward = true, onClick = { vm.player.skipBy(SKIP_MS) })
-                        Spacer(Modifier.size(52.dp))
+                        IconButton(
+                            onClick = {
+                                haptics.confirmed()
+                                vm.markHeard()
+                            },
+                            modifier = Modifier.size(52.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.CheckCircle,
+                                "Als gehört markieren",
+                                tint = colors.textDim,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
                     } else {
                     IconButton(onClick = { vm.player.next() }, modifier = Modifier.size(60.dp)) {
                         Icon(Icons.Filled.SkipNext, "Weiter", tint = colors.text, modifier = Modifier.size(46.dp))
@@ -947,6 +966,10 @@ fun SharedTransitionScope.FullPlayer(
 
     if (showStreamQuality) {
         StreamQualitySheet(vm, track, onDismiss = { showStreamQuality = false })
+    }
+
+    if (showSpeed) {
+        SpeedSheet(vm, onDismiss = { showSpeed = false })
     }
 
     reviewing?.let { trackId ->
@@ -1267,6 +1290,64 @@ private fun QualityChip(label: String, modifier: Modifier = Modifier, onClick: (
             .pressable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 5.dp),
     )
+}
+
+/** The speed of spoken word as the number it is, lit like the modes music has in its place. */
+@Composable
+private fun SpeedButton(speed: Float, onClick: () -> Unit) {
+    val colors = SonorusTheme.colors
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(52.dp).semantics { contentDescription = "Tempo ${Fmt.speed(speed)}" },
+    ) {
+        Text(
+            Fmt.speed(speed),
+            style = num(17.sp),
+            color = if (speed == 1f) colors.textDim else colors.accent,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.clearAndSetSemantics { },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@UnstableApi
+@Composable
+private fun SpeedSheet(vm: AppViewModel, onDismiss: () -> Unit) {
+    val colors = SonorusTheme.colors
+    val selected by vm.spokenSpeed.collectAsState()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surface,
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
+            RackLabelText("Tempo", Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(10.dp))
+            for (speed in SPEEDS) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .pressable(onClick = {
+                            vm.setSpokenSpeed(speed)
+                            onDismiss()
+                        })
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(
+                        if (speed == selected) Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = if (speed == selected) colors.accent else colors.textDim,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(Fmt.speed(speed), style = MaterialTheme.typography.bodyLarge, color = colors.text)
+                }
+            }
+        }
+    }
 }
 
 /**

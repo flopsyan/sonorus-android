@@ -79,6 +79,7 @@ import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -186,8 +187,9 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
 
     LaunchedEffect(toast) {
         toast?.let {
-            snackbar.showSnackbar(ToastVisuals(it.text, it.isError))
+            val answer = snackbar.showSnackbar(ToastVisuals(it.text, it.isError, it.undo != null))
             vm.clearToast()
+            if (answer == SnackbarResult.ActionPerformed) it.undo?.invoke()
         }
     }
 
@@ -544,10 +546,11 @@ fun Shell(vm: AppViewModel, data: Bootstrap) {
     }
 }
 
-private class ToastVisuals(override val message: String, val isError: Boolean) : SnackbarVisuals {
-    override val actionLabel: String? = null
+private class ToastVisuals(override val message: String, val isError: Boolean, undo: Boolean) : SnackbarVisuals {
+    override val actionLabel: String? = if (undo) "Rückgängig" else null
     override val withDismissAction = false
-    override val duration = SnackbarDuration.Short
+    // Longer with a button: it has to be read, decided on and reached.
+    override val duration = if (undo) SnackbarDuration.Long else SnackbarDuration.Short
 }
 
 /** The web's toast: surface-3, and danger-soft with danger ink for an error. */
@@ -561,6 +564,7 @@ private fun ToastSnackbar(data: SnackbarData) {
         // Composited, because the soft tone is translucent and the page would show through.
         containerColor = if (error) colors.dangerSoft.compositeOver(colors.surface3) else colors.surface3,
         contentColor = if (error) colors.danger else colors.text,
+        actionColor = colors.accent,
     )
 }
 

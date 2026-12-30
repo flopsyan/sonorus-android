@@ -97,6 +97,9 @@ object Fmt {
 
     fun number(value: Number): String = numbers.format(value)
 
+    /** A playback speed as "1×" or "1,25×". */
+    fun speed(value: Float): String = "%s×".format(value.toString().removeSuffix(".0").replace('.', ','))
+
     /** A share from 0 to 1 as "18,9 %". */
     fun percent(share: Double): String = "%.1f %%".format(german, share * 100)
 

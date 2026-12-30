@@ -34,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import org.sonorus.player.PlayerState
 import org.sonorus.ui.AppViewModel
 import org.sonorus.ui.DownloadWords
 import org.sonorus.ui.Fmt
+import org.sonorus.ui.Load
 import org.sonorus.ui.LoadBox
 import org.sonorus.ui.LocalOffline
 import org.sonorus.ui.Routes
@@ -120,12 +122,22 @@ internal fun carriesOn(player: PlayerState, ids: Collection<Int>): Boolean {
     return player.durationMs <= 0 || player.positionMs < player.durationMs - 1_000
 }
 
+/** The player lies over these pages, and what it marks as heard has to show on them. */
+@UnstableApi
+@Composable
+private fun ReloadAfterMark(vm: AppViewModel, load: Load<*>) {
+    val marks by vm.player.heardMarks.collectAsState()
+    val drawn = remember { marks }
+    LaunchedEffect(marks) { if (marks != drawn) load.reload() }
+}
+
 // --- Podcasts ----------------------------------------------------------------
 
 @UnstableApi
 @Composable
 fun PodcastsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
     val load = rememberLoad("podcasts") { vm.lib.podcasts() }
+    ReloadAfterMark(vm, load)
 
     val offline = LocalOffline.current
 
@@ -173,6 +185,7 @@ fun PodcastsScreen(vm: AppViewModel, onGo: (String) -> Unit) {
 fun PodcastScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
     var sort by remember { mutableStateOf<String?>(null) }
     val load = rememberLoad("podcast", id, sort, keep = false) { vm.lib.podcast(id, sort) }
+    ReloadAfterMark(vm, load)
     val player by vm.player.state.collectAsState()
     val key = Routes.podcast(id)
 
@@ -241,6 +254,7 @@ fun PodcastScreen(vm: AppViewModel, id: Int, onGo: (String) -> Unit) {
 fun SpokenScreen(vm: AppViewModel, base: String, onGo: (String) -> Unit) {
     val words = spokenWords(base)
     val load = rememberLoad("spoken", base) { vm.lib.spoken(base) }
+    ReloadAfterMark(vm, load)
     val offline = LocalOffline.current
 
     LoadBox(load, skeleton = { CardGridSkeleton() }) { data ->
@@ -275,6 +289,7 @@ fun SpokenScreen(vm: AppViewModel, base: String, onGo: (String) -> Unit) {
 fun SpokenAuthorScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -> Unit) {
     val words = spokenWords(base)
     val load = rememberLoad("spokenAuthor", base, id) { vm.lib.spokenAuthor(base, id) }
+    ReloadAfterMark(vm, load)
     var editing by remember { mutableStateOf(false) }
 
     LoadBox(load, skeleton = { DetailSkeleton() }) { data ->
@@ -328,6 +343,7 @@ fun SpokenAuthorScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -
 fun BookScreen(vm: AppViewModel, base: String, id: Int, onGo: (String) -> Unit) {
     val words = spokenWords(base)
     val load = rememberLoad("book", base, id, keep = false) { vm.lib.book(base, id) }
+    ReloadAfterMark(vm, load)
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }

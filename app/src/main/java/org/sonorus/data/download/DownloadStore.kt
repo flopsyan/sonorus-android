@@ -2,6 +2,7 @@ package org.sonorus.data.download
 
 import org.sonorus.data.model.Bootstrap
 import org.sonorus.data.model.Cue
+import org.sonorus.data.model.VideoSpan
 import org.sonorus.data.model.Ebook
 import org.sonorus.data.model.Genre
 import org.sonorus.data.model.Lyrics
@@ -334,6 +335,17 @@ class DownloadStore(
         s.copy(videos = s.videos.map { if (it.id == id) it.copy(position = position, completed = completed) else it })
     }
 
+    /** Found by the server long after most episodes were downloaded, so they follow like [applyLoudness]. */
+    fun applyVideoMarks(id: Int, intro: VideoSpan?, credits: Double?) {
+        val info = videoOf(id)?.info ?: return
+        if (info.intro == intro && info.credits == credits) return
+        update { s ->
+            s.copy(videos = s.videos.map {
+                if (it.id == id) it.copy(info = it.info.copy(intro = intro, credits = credits)) else it
+            })
+        }
+    }
+
     private fun cuesFile(id: Int) = File(videoDir, "$id.subs.json")
 
     private val cuesSerializer = MapSerializer(String.serializer(), ListSerializer(Cue.serializer()))
@@ -608,6 +620,45 @@ class DownloadStore(
             )
         })
     }
+
+    /** The places of several parts at once, taken from [rows]. */
+    fun applyPlaces(rows: List<Track>) {
+        val places = rows.associateBy { it.id }
+        if (places.keys.none(::isDownloaded)) return
+        update { s ->
+            s.copy(tracks = s.tracks.map { entry ->
+                val row = places[entry.track.id] ?: return@map entry
+                entry.copy(
+                    track = entry.track.copy(position = row.position, completed = row.completed, resumeAt = row.resumeAt)
+                )
+            })
+        }
+    }
+
+    /**
+     * How loud the songs are, from [rows] the server just sent: most were downloaded long before
+     * they were measured, and nothing else refreshes a downloaded row.
+     */
+    fun applyLoudness(rows: List<Track>) {
+        val news = rows.filter { row -> byId[row.id]?.track?.let { !it.soundsLike(row) } == true }.associateBy { it.id }
+        if (news.isEmpty()) return
+        update { s ->
+            s.copy(tracks = s.tracks.map { entry ->
+                val row = news[entry.track.id] ?: return@map entry
+                entry.copy(
+                    track = entry.track.copy(
+                        loudness = row.loudness,
+                        peak = row.peak,
+                        albumLoudness = row.albumLoudness,
+                        albumPeak = row.albumPeak,
+                    )
+                )
+            })
+        }
+    }
+
+    private fun Track.soundsLike(other: Track) = loudness == other.loudness && peak == other.peak &&
+        albumLoudness == other.albumLoudness && albumPeak == other.albumPeak
 
     /**
      * Every downloaded file goes, and the index with it.

@@ -28,7 +28,9 @@ import org.sonorus.data.Quality
 import org.sonorus.data.QualityPolicy
 import org.sonorus.data.Settings
 import org.sonorus.data.Shuffle
+import org.sonorus.data.download.Offline
 import org.sonorus.data.sync.PendingWrites
+import org.sonorus.data.sync.permanentRefusal
 import org.sonorus.data.SonorusApi
 import org.sonorus.data.model.Track
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +43,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.core.net.toUri
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -110,6 +115,9 @@ data class PlayerState(
  * Android the loudness belongs to the system, so the player runs at unity and
  * the pref is left to the client it belongs to; [org.sonorus.ui.AppViewModel]
  * writes it back untouched.
+ *
+ * "Lautstärke anpassen" does not change that: [SongRenderers] scales the samples
+ * of each song, and the player's volume stays at one for the system to duck.
  */
 /**
  * How far one skip moves the playhead in spoken word.
@@ -120,6 +128,9 @@ data class PlayerState(
  * which reaches it through ExoPlayer's own seek increments below.
  */
 const val SKIP_MS = 15_000L
+
+/** What spoken word can be played at. */
+val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
 @UnstableApi
 class PlayerController(
@@ -159,7 +170,14 @@ class PlayerController(
     /** The audio output failed and nothing has played since, so a stream is watched like a file. */
     private var audioSuspect = false
 
-    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context)
+    private val renderers = SongRenderers(
+        context,
+        asAlbum = { track, previous, next -> inAlbumOrder(track, previous, next, _state.value.shuffle) },
+        gainOf = { track, asAlbum -> factorOf(gainDb(measured(track), asAlbum, settings.loudnessTarget)) },
+        speedOf = ::speedOf,
+    )
+
+    val exoPlayer: ExoPlayer = ExoPlayer.Builder(context, renderers)
         .setMediaSourceFactory(
             // Two kinds of source, one factory. `DefaultDataSource` reads
             // `file://` itself and hands everything else to the base factory -
@@ -343,7 +361,7 @@ class PlayerController(
         sendProgress(h.track, position, ended || position >= h.duration - minOf(30.0, h.duration * 0.05))
     }
 
-    private fun sendProgress(track: Track, position: Double, done: Boolean) {
+    private fun sendProgress(track: Track, position: Double, done: Boolean, then: () -> Unit = {}) {
         progressTrack = track.id
         progressSent = position
 
@@ -352,12 +370,118 @@ class PlayerController(
         // is the whole reason to download one undone, and the row has to be
         // right *before* the connection is lost rather than from the next sync.
         library.store.applyProgress(track.id, position, done)
-        if (library.offline.value) {
-            pending.progress(track.id, position, done)
-            return
-        }
-        scope.launch { runCatching { api.setProgress(track.id, position, done) } }
+        val seq = pending.progress(track.id, position, done)
+        write(listOf(seq), then) { api.setProgress(track.id, position, done) }
     }
+
+    /** Places go out one after the other, or an older one could land on top of a mark made after it. */
+    private val writeOrder = Mutex()
+
+    /** Queued before it is sent, so a mark the server did not hear is not lost - see [PendingWrites.sendNow]. */
+    private fun write(queued: List<Long>, then: () -> Unit = {}, send: suspend () -> Unit) {
+        if (library.offline.value) return then()
+        scope.launch {
+            writeOrder.withLock {
+                pending.sendNow(queued) {
+                    try {
+                        send()
+                    } catch (error: ApiException) {
+                        // Refused for good, so keeping it would only have it refused again.
+                        if (!permanentRefusal(error.code)) throw error
+                    }
+                }
+            }
+            then()
+        }
+    }
+
+    // --- "Als gehört markieren" -------------------------------------------------
+
+    /** Where [markHeard] was pressed, for [takeBack]. */
+    class HeardMark internal constructor(
+        val track: Track,
+        internal val positionMs: Long,
+        internal val playing: Boolean,
+        /** What the phone knew of the book before, part by part. */
+        internal val before: List<Track>,
+        /** The parts already behind the listener. */
+        internal val behind: List<Int>,
+    )
+
+    private val _heardMarks = MutableStateFlow(0)
+
+    /** Moves with every mark set or taken back, so a page that shows what was heard can ask again. */
+    val heardMarks: StateFlow<Int> = _heardMarks.asStateFlow()
+
+    /**
+     * Marks the running episode, or the whole running book, as heard and goes on to what comes
+     * after it, or stops. Null when nothing spoken is playing.
+     */
+    fun markHeard(): HeardMark? {
+        val state = _state.value
+        val track = state.current?.takeIf { it.isSpoken } ?: return null
+        // Played out, it is marked already.
+        if (exoPlayer.playbackState == Player.STATE_ENDED) return null
+        val downloaded = library.store.snapshot.tracks.map { it.track }.filter { isSameWork(it, track) }
+        val behind = state.order.take(state.pos).map { state.queue[it] }.filter { isSameWork(it, track) }.map { it.id }
+        val mark = HeardMark(track, exoPlayer.currentPosition, exoPlayer.playWhenReady, downloaded, behind)
+        if (track.audiobookId != null) sendBookHeard(track, true, then = ::marked)
+        else sendProgress(track, track.duration, true, then = ::marked)
+        // Leaving the place would otherwise write it down on top of the mark.
+        heard = null
+
+        wake()
+        val after = state.afterWork()
+        if (after != null) {
+            pushHistory()
+            exoPlayer.seekTo(after, (state.queue[state.order[after]].resumeAt * 1000).toLong())
+        } else {
+            // Where the queue stands once it has played out, so the next press of play starts over.
+            val last = state.order.lastIndex
+            exoPlayer.seekTo(last, (state.queue[state.order[last]].duration * 1000).toLong())
+        }
+        return mark
+    }
+
+    /** Takes the mark back and returns to where it was made, if that is still in the queue. */
+    fun takeBack(mark: HeardMark) {
+        val track = mark.track
+        // The end of the book it stopped at is part of the mark; the place in anything else is not.
+        heard = heard?.takeIf { !isSameWork(it.track, track) }
+        if (track.audiobookId != null) {
+            sendBookHeard(track, false)
+            // That empties every part, and a later download would then start the book over.
+            write(pending.heard(mark.behind, true)) { mark.behind.forEach { api.setProgress(it, 0.0, true) } }
+            library.store.applyPlaces(mark.before)
+        }
+        sendProgress(track, mark.positionMs / 1000.0, false, then = ::marked)
+
+        val state = _state.value
+        val at = state.order.indexOfFirst { state.queue[it].id == track.id }
+        if (at < 0) return
+        wake()
+        exoPlayer.seekTo(at, mark.positionMs)
+        exoPlayer.playWhenReady = mark.playing
+        startTicker()
+    }
+
+    private fun marked() {
+        _heardMarks.value += 1
+    }
+
+    /**
+     * The whole book in one request, as its own page does it. Without a server it is queued part by
+     * part, for the parts this phone knows of.
+     */
+    private fun sendBookHeard(track: Track, heard: Boolean, then: () -> Unit = {}) {
+        val book = track.audiobookId ?: return
+        val rows = library.store.snapshot.tracks.map { it.track } + _state.value.queue
+        val parts = rows.filter { it.audiobookId == book }.distinctBy { it.id }
+        library.store.applyPlaces(parts.map { it.copy(position = 0.0, completed = heard, resumeAt = 0.0) })
+        val base = Offline.baseOfKind(track.bookKind)
+        write(pending.heard(parts.map { it.id }, heard), then) { api.setBookHeard(base, book, heard) }
+    }
+
     private var listened = 0.0
     private var lastTick = -1.0
     private var reported = 0
@@ -414,8 +538,9 @@ class PlayerController(
 
         // Only a step that looks like ordinary playback counts. A larger one is
         // a seek, and seeking past 30 seconds must not count as having heard it.
+        // Divided by the speed: an hour of a book at double speed is half an hour spent.
         if (lastTick >= 0) {
-            val step = positionSec - lastTick
+            val step = (positionSec - lastTick) / exoPlayer.playbackParameters.speed
             if (step > 0 && step < MAX_STEP) listened += step
         }
         lastTick = positionSec
@@ -541,6 +666,8 @@ class PlayerController(
         }
         // Leaving Wi-Fi or switching the quality must reach the songs already queued.
         scope.launch { quality.streamQuality.collect { refreshUpcoming() } }
+        scope.launch { merge(settings.levelling, settings.loudness).collect { renderers.relevel() } }
+        scope.launch { settings.spokenSpeed.collect { applySpeed() } }
     }
 
     /**
@@ -1082,6 +1209,21 @@ class PlayerController(
         if (exoPlayer.repeatMode != mode) exoPlayer.repeatMode = mode
     }
 
+    // --- Loudness and speed -----------------------------------------------------
+
+    /** The queue can be older than the measurement, the downloads are asked again at every start. */
+    private fun measured(track: Track): Track =
+        if (track.loudness != null) track else library.store.entryOf(track.id)?.track ?: track
+
+    /** Spoken word at the speed this phone is set to, music always at 1. */
+    private fun speedOf(track: Track): Float = if (track.isSpoken) settings.spokenSpeed.value else 1f
+
+    /** For the setting and a track opened by hand; one that follows by itself gets it from [SongRenderers]. */
+    private fun applySpeed() {
+        val speed = speedOf(_state.value.current ?: return)
+        if (exoPlayer.playbackParameters.speed != speed) exoPlayer.setPlaybackSpeed(speed)
+    }
+
     // --- Internals ------------------------------------------------------------
 
     private fun pushHistory() {
@@ -1123,6 +1265,8 @@ class PlayerController(
                     ?: api.streamUrl(track.id, quality.qualityFor(track.id)).toUri()
             )
             .setMediaId(track.id.toString())
+            // Read back by [SongRenderers].
+            .setTag(track)
             // Any type at all spares Media3 guessing one from the URI, which was 60 % of
             // `setMediaItems` for 12,000 songs. The extractor still sniffs the real format.
             .setMimeType(MimeTypes.AUDIO_UNKNOWN)
@@ -1260,6 +1404,7 @@ class PlayerController(
             }
             _state.value = _state.value.copy(pos = index)
             applyRepeat()
+            applySpeed()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1497,6 +1642,16 @@ internal fun startIn(tracks: List<Track>, startIndex: Int): Int {
     val wanted = tracks.getOrNull(startIndex) ?: return 0
     if (wanted.missing) return 0
     return tracks.take(startIndex).count { !it.missing }
+}
+
+/** Whether [a] belongs to the episode or the whole book [b] is, for a mark that covers all of it. */
+internal fun isSameWork(a: Track, b: Track): Boolean =
+    if (b.audiobookId != null) a.audiobookId == b.audiobookId else a.id == b.id
+
+/** Where in the play order the first item stands that is not of the running work, or null. */
+internal fun PlayerState.afterWork(): Int? {
+    val running = current ?: return null
+    return (pos + 1..order.lastIndex).firstOrNull { !isSameWork(queue[order[it]], running) }
 }
 
 /** [resumes] is false when the song that was playing did not come back, so its playhead means nothing. */

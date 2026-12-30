@@ -14,6 +14,7 @@ import org.sonorus.data.ApiException
 import org.sonorus.data.NO_SERVER
 import org.sonorus.data.errorMessage
 import org.sonorus.data.Library
+import org.sonorus.data.LoudnessLevel
 import org.sonorus.data.Quality
 import org.sonorus.data.ReaderStyle
 import org.sonorus.data.SonorusApi
@@ -83,7 +84,13 @@ internal fun newestNamed(tree: PlaylistTree, name: String): Int? =
     (tree.loose + tree.folders.flatMap { it.playlists }).filter { it.name == name }.maxOfOrNull { it.id }
 
 /** A one-off message shown in a snackbar, like the web app's toasts. */
-data class Toast(val text: String, val isError: Boolean = false, val id: Long = System.nanoTime())
+data class Toast(
+    val text: String,
+    val isError: Boolean = false,
+    /** Puts a "Rückgängig" beside the text. */
+    val undo: (() -> Unit)? = null,
+    val id: Long = System.nanoTime(),
+)
 
 @UnstableApi
 class AppViewModel : ViewModel() {
@@ -833,6 +840,25 @@ class AppViewModel : ViewModel() {
     fun setDownloadQuality(quality: Quality) {
         app.settings.setDownloadQuality(quality)
         say("Downloads: ${quality.label}")
+    }
+
+    val levelling: StateFlow<Boolean> get() = app.settings.levelling
+    val loudness: StateFlow<LoudnessLevel> get() = app.settings.loudness
+
+    fun setLevelling(on: Boolean) = app.settings.setLevelling(on)
+
+    fun setLoudness(value: LoudnessLevel) = app.settings.setLoudness(value)
+
+    /** How fast spoken word plays on this phone. */
+    val spokenSpeed: StateFlow<Float> get() = app.settings.spokenSpeed
+
+    fun setSpokenSpeed(value: Float) = app.settings.setSpokenSpeed(value)
+
+    /** The check beside the transport: the running episode or the whole book is done with. */
+    fun markHeard() {
+        val mark = player.markHeard() ?: return
+        val title = mark.track.book.ifEmpty { mark.track.title }
+        say("„$title“ als gehört markiert.", undo = { player.takeBack(mark) })
     }
 
     /** The format [track] is really being heard in, for the player's indicator. */
@@ -1670,8 +1696,8 @@ class AppViewModel : ViewModel() {
 
     // --- Messages -------------------------------------------------------------
 
-    fun say(text: String, isError: Boolean = false) {
-        _toast.value = Toast(text, isError)
+    fun say(text: String, isError: Boolean = false, undo: (() -> Unit)? = null) {
+        _toast.value = Toast(text, isError, undo)
     }
 
     fun clearToast() {

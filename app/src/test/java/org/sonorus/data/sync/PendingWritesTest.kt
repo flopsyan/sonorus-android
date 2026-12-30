@@ -198,4 +198,28 @@ class PendingWritesTest {
         fresh.rate(1, 4)
         assertEquals(1, fresh.count)
     }
+
+    @Test
+    fun `a whole book is marked in one go and replaces the places of its parts`() {
+        queue.progress(2, position = 40.0, completed = false)
+        queue.progress(9, position = 5.0, completed = false)
+
+        val seqs = queue.heard(listOf(1, 2, 3), heard = true)
+
+        val waiting = reopen().writes
+        assertEquals(listOf(9, 1, 2, 3), waiting.sortedBy { it.seq }.map { it.trackId })
+        assertTrue(waiting.filter { it.trackId != 9 }.all { it.completed && it.position == 0.0 })
+        assertEquals(seqs, waiting.filter { it.trackId != 9 }.map { it.seq })
+    }
+
+    @Test
+    fun `a book the server took as one leaves only what came after`() = runTest {
+        val seqs = queue.heard(listOf(1, 2, 3), heard = false)
+        // Taken back: the part it stopped in gets its place again before the first request is through.
+        queue.progress(2, position = 40.0, completed = false)
+
+        assertTrue(queue.sendNow(seqs) {})
+
+        assertEquals(listOf(40.0), reopen().writes.map { it.position })
+    }
 }

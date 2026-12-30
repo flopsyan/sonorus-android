@@ -253,6 +253,8 @@ data class SubtitleInfo(
     val sdh: Boolean = false,
     val supported: Boolean = false,
     val external: Boolean = false,
+    /** Every line is an image, as on a Blu-ray or a DVD, not text. */
+    val picture: Boolean = false,
 )
 
 /** Everything the player needs to start one video and to know what follows it. */
@@ -272,7 +274,13 @@ data class PlayerInfo(
     val subtitles: List<SubtitleInfo> = emptyList(),
     val next: VideoEpisode? = null,
     val prev: VideoEpisode? = null,
+    /** Where the intro lies and where the credits begin, null where the server found none. */
+    val intro: VideoSpan? = null,
+    val credits: Double? = null,
 )
+
+@Serializable
+data class VideoSpan(val start: Double = 0.0, val end: Double = 0.0)
 
 /** How the server serves one video from one position; see `planPlayback`. */
 @Serializable
@@ -284,12 +292,32 @@ data class PlaybackPlan(
     val url: String = "",
 )
 
-/** One subtitle line: from, to, text. The server's own short names. */
+/**
+ * One subtitle line: from, to, text. The server's own short names. A picture track has no text but
+ * the number of its image and where that lies on the [CueCanvas].
+ */
 @Serializable
-data class Cue(val s: Double = 0.0, val e: Double = 0.0, val t: String = "")
+data class Cue(
+    val s: Double = 0.0,
+    val e: Double = 0.0,
+    val t: String = "",
+    val i: Int = 0,
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val w: Float = 0f,
+    val h: Float = 0f,
+)
+
+/** The full frame of the disc the pictures were drawn for. */
+@Serializable
+data class CueCanvas(val w: Float = 0f, val h: Float = 0f)
 
 @Serializable
-data class CuesResponse(val pending: Boolean = false, val cues: List<Cue> = emptyList())
+data class CuesResponse(
+    val pending: Boolean = false,
+    val cues: List<Cue> = emptyList(),
+    val canvas: CueCanvas? = null,
+)
 
 /**
  * What the phone gets for one download. `file` is the original; anything else
